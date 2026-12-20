@@ -60,8 +60,19 @@ mypy_path = "src"
 
 [[tool.mypy.overrides]]
 # Third-party packages without type information.
-module = ["gmsh", "gmsh.*", "h5py", "h5py.*", "meshio", "meshio.*", "trame", "trame.*", "vtk", "vtkmodules.*", "scipy", "scipy.*", "yaml"]
+module = ["gmsh", "gmsh.*", "h5py", "h5py.*", "meshio", "meshio.*", "trame", "trame.*", "trame_client.*", "trame_server.*", "vtk", "vtkmodules.*", "scipy", "scipy.*", "yaml"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# pyvista's annotations are not strict-clean.
+module = ["pyvista", "pyvista.*"]
+follow_imports = "skip"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# trame decorators are untyped.
+module = ["voxelmesh_web.app"]
+disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,236 @@
+r"""Module: voxelmesh_web.app
+
+Description: trame server: layout, callbacks and the meshing thread.
+
+Author: Hui Zhang
+Contact: buaa.zhanghui@gmail.com
+Date: 2026-12-19
+Copyright: (c) 2026 Hui Zhang. All rights reserved.
+"""
+
+import asyncio
+import logging
+from typing import Any
+
+from trame.app import get_server
+from trame.app.file_upload import ClientFile
+from trame.ui.vuetify3 import SinglePageWithDrawerLayout
+from trame.widgets import vtk as vtk_widgets
+from trame.widgets import vuetify3 as v3
+
+from voxelmesh import api
+from voxelmesh_web.controller import Controller
+from voxelmesh_web.render import Scene
+from voxelmesh_web.state import default_state
+from voxelmesh_web.views import build_drawer
+
+_log = logging.getLogger(__name__)
+
+_DISPLAY_KEYS = ("clip_enabled", "clip_axis", "clip_position", "show_overlay", "show_pinch")
+_FORM_KEYS = (
+    "normal",
+    "direction",
+    "h",
+    "n",
+    "auto_snap",
+    "bp_e1",
+    "bp_e2",
+    "bp_e3",
+    "segments",
+    "refinement",
+)
+
+
+def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
+    """Build the trame server with its layout; does not start it.
+
+    Args:
+        name: trame server name.
+
+    Returns:
+        The server and the session controller behind it.
+    """
+    server = get_server(name, client_type="vue3")
+    state, ctrl = server.state, server.controller
+    scene = Scene()
+    view: dict[str, Any] = {}
+
+    def refresh() -> None:
+        if "view" in view:
+            view["view"].update()
+
+    session = Controller(state, scene, refresh)
+    state.update(
+        {
+            "seg_axis": "e1",
+            "seg_type": "uniform",
+            "seg_n": "",
+            "seg_h": "",
+            "seg_start": "",
+            "seg_end": "",
+            "seg_expr": "1 + 4*(s - 0.5)**2",
+            "seg_href": "",
+            "zone_kind": "plane",
+            "zone_value": "{axis: e1, coordinate: 0}",
+            "zone_h_min": "",
+            "zone_d_min": "0",
+            "zone_d_max": "",
+            "project_path": "",
+        }
+    )
+
+    def add_segment() -> None:
+        kind = state.seg_type
+        fields = {"n": state.seg_n}
+        if kind == "uniform":
+            fields["h"] = state.seg_h
+        elif kind == "end_spacing":
+            fields.update(start=state.seg_start, end=state.seg_end)
+        else:
+            fields.update(h=state.seg_expr, h_ref=state.seg_href)
+        segment = {"axis": state.seg_axis, "type": kind}
+        segment.update({k: v for k, v in fields.items() if str(v).strip()})
+        session.add_segment(segment)
+
+    async def apply() -> None:
+        if state.busy:
+            return
+        loop = asyncio.get_running_loop()
+
+        def show(value: float, stage: str) -> None:
+            with state:
+                state.progress = 100 * value
+                state.message = stage
+
+        def progress(value: float, stage: str) -> None:
+            loop.call_soon_threadsafe(show, value, stage)
+
+        with state:
+            state.busy, state.error, state.progress = True, "", 0
+        try:
+            job = session.prepare()
+            result = await loop.run_in_executor(
+                None, lambda: api.run(job, geometry=session.geometry, progress=progress)
+            )
+            with state:
+                session.finish(result)
+                state.message = f"{result.mesh.n_cells:,} cells"
+                state.panel = 4
+        except (OSError, ValueError) as exc:
+            _log.warning("%s", exc)
+            with state:
+                state.error = str(exc)
+        finally:
+            with state:
+                state.busy = False
+
+    def guarded(action: Any) -> Any:
+        def call(*args: Any) -> None:
+            session.guard(lambda: action(*args))
+
+        return call
+
+    actions = {
+        "load": guarded(session.load),
+        "preset": guarded(session.preset),
+        "add_segment": guarded(add_segment),
+        "add_zone": guarded(
+            lambda: session.add_refinement(
+                state.zone_kind,
+                state.zone_value,
+                state.zone_h_min,
+                state.zone_d_min,
+                state.zone_d_max,
+            )
+        ),
+        "remove": guarded(session.remove),
+        "apply": apply,
+        "add_rule": guarded(session.add_rule_set),
+        "add_picked": guarded(session.add_picked_set),
+        "clear_picked": guarded(session.clear_picked),
+        "rename": guarded(session.rename_set),
+        "save": guarded(session.save),
+        "open_project": guarded(lambda: session.open_project(state.project_path)),
+    }
+
+    @state.change("upload")
+    def on_upload(upload: Any = None, **_: Any) -> None:
+        if upload:
+            file = ClientFile(upload)
+            session.guard(lambda: session.upload(file.name, bytes(file.content)))
+
+    @state.change(*_FORM_KEYS)
+    def on_form(**_: Any) -> None:
+        if session.geometry is None:
+            return
+
+        def update() -> None:
+            session.result = None
+            state.stats = []
+            session.preview_grid()
+            session.redraw()
+
+        session.guard(update)
+
+    @state.change(*_DISPLAY_KEYS)
+    def on_display(**_: Any) -> None:
+        session.guard(session.redraw)
+
+    @state.change("auto_patches")
+    def on_patches(**_: Any) -> None:
+        session.guard(session.refresh_sets)
+
+    def on_box(event: dict[str, Any]) -> None:
+        session.guard(lambda: session.box_selection(event["selection"]))
+
+    @server.trigger("download_cgns")
+    def download_cgns() -> Any:
+        try:
+            return server.protocol.addAttachment(session.cgns_bytes())
+        except (OSError, ValueError) as exc:
+            with state:
+                state.error = str(exc)
+            return None
+
+    @server.trigger("download_project")
+    def download_project() -> Any:
+        try:
+            return session.project_text()
+        except (OSError, ValueError) as exc:
+            with state:
+                state.error = str(exc)
+            return None
+
+    with SinglePageWithDrawerLayout(server, width=380) as layout:
+        layout.title.set_text("Voxel Meshes")
+        with layout.toolbar:
+            v3.VSpacer()
+            v3.VChip("picking: {{ pick_mode }}", v_if="pick_mode", color="primary")
+            v3.VBtn(icon="mdi-crop-free", click=ctrl.view_reset_camera)
+        with layout.drawer:
+            build_drawer(actions)
+        with (
+            layout.content,
+            v3.VContainer(fluid=True, classes="pa-0 fill-height"),
+        ):
+            view["view"] = vtk_widgets.VtkRemoteView(
+                scene.plotter.render_window,
+                box_selection=("pick_mode !== ''",),
+                box_selection_change=(on_box, "[$event]"),
+            )
+            ctrl.view_reset_camera = view["view"].reset_camera
+            ctrl.view_update = view["view"].update
+
+    return server, session
+
+
+def main(**kwargs: Any) -> None:
+    """Start the web UI; accepts trame command line options such as ``--port``."""
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    for package in ("voxelmesh", "voxelmesh_web"):
+        logging.getLogger(package).setLevel(logging.INFO)
+    server, _ = create_server()
+    server.start(**kwargs)
+
+
+__all__ = ["create_server", "default_state", "main"]

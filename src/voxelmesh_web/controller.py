@@ -1,0 +1,426 @@
+r"""Module: voxelmesh_web.controller
+
+Description: UI actions: everything the panels do, without widgets.
+
+Author: Hui Zhang
+Contact: buaa.zhanghui@gmail.com
+Date: 2026-12-19
+Copyright: (c) 2026 Hui Zhang. All rights reserved.
+"""
+
+import logging
+import tempfile
+from collections.abc import Callable, MutableMapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import yaml
+
+from voxelmesh import api
+from voxelmesh_web import picking
+from voxelmesh_web.plots import spacing_svg
+from voxelmesh_web.render import Scene, set_color
+from voxelmesh_web.state import default_state, job_from_state, parse_numbers, state_from_job
+
+_log = logging.getLogger(__name__)
+
+PRESETS = {
+    "XY": ("0, 0, 1", "1, 0, 0"),
+    "YZ": ("1, 0, 0", "0, 1, 0"),
+    "ZX": ("0, 1, 0", "0, 0, 1"),
+}
+_GEOMETRY_KEYS = (
+    "source",
+    "file_path",
+    "units",
+    "dimension",
+    "cad_face",
+    "chord_tolerance",
+    "slice_enabled",
+    "slice_point",
+    "slice_normal",
+    "implicit_f",
+    "implicit_window",
+)
+
+
+def view_state() -> dict[str, Any]:
+    """State keys that only concern the display."""
+    return {
+        "panel": 0,
+        "message": "",
+        "error": "",
+        "model_info": "",
+        "watertight": "",
+        "face_ids": [],
+        "plot_svg": "",
+        "estimate": "",
+        "busy": False,
+        "progress": 0,
+        "stats": [],
+        "clip_enabled": False,
+        "clip_axis": 0,
+        "clip_position": 0.5,
+        "show_overlay": False,
+        "show_pinch": True,
+        "pick_mode": "",
+        "picked_count": 0,
+        "set_name": "",
+        "set_kind": "face",
+        "set_type": "normal",
+        "set_value": "+e3",
+        "save_path": "results/mesh.cgns",
+    }
+
+
+class Controller:
+    """Holds the geometry and mesh of one session and updates state and scene."""
+
+    def __init__(
+        self,
+        state: MutableMapping[str, Any],
+        scene: Scene | None = None,
+        refresh: Callable[[], None] | None = None,
+    ) -> None:
+        """Bind to a state mapping; ``scene`` and ``refresh`` are omitted in headless use."""
+        self.state = state
+        self.scene = scene
+        self._refresh = refresh or (lambda: None)
+        for key, value in {**default_state(), **view_state()}.items():
+            state[key] = value
+        self.geometry: api.Geometry | None = None
+        self.result: api.MeshResult | None = None
+        self._picked = np.empty((0, 3))
+        self._loaded: tuple[Any, ...] = ()
+        self.upload_dir = Path(tempfile.mkdtemp(prefix="voxelmesh-"))
+
+    # -- helpers ---------------------------------------------------------------------------
+    def guard(self, action: Callable[[], None]) -> None:
+        """Run an action, showing expected errors in the UI instead of failing silently."""
+        self.state["error"] = ""
+        try:
+            action()
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            _log.warning("%s", exc)
+            self.state["error"] = str(exc)
+
+    def _geometry_key(self) -> tuple[Any, ...]:
+        return tuple(self.state[k] for k in _GEOMETRY_KEYS)
+
+    def redraw(self, reset_camera: bool = False) -> None:
+        """Rebuild the scene from the current geometry, mesh and options."""
+        if self.scene is None:
+            return
+        self.scene.clear()
+        frame = None
+        mesh = self.result.mesh if self.result else None
+        if self.geometry is not None:
+            if mesh is None or self.state["show_overlay"]:
+                self.scene.show_geometry(self.geometry, overlay=mesh is not None)
+            try:
+                job = job_from_state(self.state)
+                frame = api.make_frame(job.frame, self.geometry)
+                grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
+                if mesh is None:
+                    self.scene.show_frame(frame, grid, job.grid.breakpoints)
+            except ValueError as exc:  # incomplete form while typing
+                _log.debug("no grid preview: %s", exc)
+        if mesh is not None and self.result is not None:
+            clip = None
+            if self.state["clip_enabled"] and mesh.dimension == 3:
+                clip = (int(self.state["clip_axis"]), float(self.state["clip_position"]))
+            self.scene.show_mesh(mesh, clip, bool(self.state["show_pinch"]))
+            self.scene.show_sets(mesh, self.result.sets)
+        self.scene.show_points(self._picked)
+        if reset_camera:
+            self.scene.look_at(frame)
+        self._refresh()
+
+    # -- import ----------------------------------------------------------------------------
+    def upload(self, name: str, content: bytes) -> None:
+        """Store an uploaded file in the session directory and load it."""
+        target = self.upload_dir / Path(name).name
+        target.write_bytes(content)
+        self.state["file_path"] = str(target)
+        self.state["source"] = "file"
+        self.load()
+
+    def load(self) -> None:
+        """Load and check the geometry of the current input settings."""
+        job = job_from_state(self.state)
+        geometry = api.load_geometry(job)
+        self.geometry, self.result = geometry, None
+        self._loaded = self._geometry_key()
+        self._picked = np.empty((0, 3))
+        points = geometry.vertices
+        extent = " x ".join(f"{v:.4g}" for v in np.ptp(points, axis=0))
+        if isinstance(geometry, api.TriSurface):
+            report = api.check_surface(geometry)
+            closed = report.watertight and report.oriented
+            self.state["watertight"] = "watertight" if closed else "not watertight"
+            count = f"{len(geometry.triangles)} triangles"
+            tags = geometry.face_tag
+        else:
+            self.state["watertight"] = "closed region"
+            count = f"{len(geometry.segments)} segments"
+            tags = geometry.edge_tag
+        self.state["model_info"] = f"{count}, extent {extent} m"
+        self.state["face_ids"] = [int(t) for t in np.unique(tags)]
+        self.state["stats"] = []
+        self.preview_grid()
+        self.redraw(reset_camera=True)
+
+    # -- frame and grid --------------------------------------------------------------------
+    def preset(self, name: str) -> None:
+        """Apply an XY/YZ/ZX frame preset."""
+        self.state["normal"], self.state["direction"] = PRESETS[name]
+
+    def preview_grid(self) -> None:
+        """Update the spacing plot and cell estimate."""
+        if self.geometry is None:
+            return
+        job = job_from_state(self.state)
+        frame = api.make_frame(job.frame, self.geometry)
+        grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
+        self.state["plot_svg"] = spacing_svg(grid)
+        text = f"{grid.n_cells:,} cells in the grid box"
+        if grid.n_cells > api.CELL_BUDGET:
+            text += f" (above the budget of {api.CELL_BUDGET:,})"
+        self.state["estimate"] = text
+
+    def add_segment(self, segment: dict[str, Any]) -> None:
+        """Append a segment distribution to its axis."""
+        self.state["segments"] = [*self.state["segments"], segment]
+
+    def add_refinement(self, kind: str, value: str, h_min: str, d_min: str, d_max: str) -> None:
+        """Append a refinement zone; ``value`` is YAML for the chosen kind."""
+        near = yaml.safe_load(value)
+        zone = {
+            "near": {kind: near},
+            "h_min": float(h_min),
+            "d_min": float(d_min or 0),
+            "d_max": float(d_max or 0),
+        }
+        self.state["refinement"] = [*self.state["refinement"], zone]
+
+    def remove(self, key: str, index: int) -> None:
+        """Delete an entry of ``segments``, ``refinement`` or ``sets``."""
+        items = list(self.state[key])
+        del items[index]
+        self.state[key] = items
+        if key == "sets":
+            self.refresh_sets()
+
+    # -- meshing ---------------------------------------------------------------------------
+    def prepare(self) -> api.MeshJob:
+        """Job to run, reloading the geometry if the input settings changed."""
+        if self.geometry is None or self._loaded != self._geometry_key():
+            self.load()
+        return job_from_state(self.state)
+
+    def finish(self, result: api.MeshResult) -> None:
+        """Show a finished run."""
+        self.result = result
+        self._picked = np.empty((0, 3))
+        rows = []
+        for key, value in result.statistics.items():
+            if isinstance(value, float):
+                value = f"{value:.5g}"
+            elif isinstance(value, list):
+                value = " x ".join(f"{v:.4g}" if isinstance(v, float) else str(v) for v in value)
+            elif isinstance(value, dict):
+                value = ", ".join(f"{k}: {v}" for k, v in value.items())
+            rows.append({"name": key.replace("_", " "), "value": str(value)})
+        self.state["stats"] = rows
+        self._count_sets()
+        self.redraw()
+
+    def apply(self) -> None:
+        """Mesh synchronously (the app runs the same steps in a worker thread)."""
+        job = self.prepare()
+        self.finish(api.run(job, geometry=self.geometry))
+
+    # -- sets ------------------------------------------------------------------------------
+    def _count_sets(self) -> None:
+        sizes = self.result.statistics.get("patches", {}) if self.result else {}
+        self.state["sets"] = [
+            {**s, "count": sizes.get(s["name"], 0), "color": set_color(i)}
+            for i, s in enumerate(self.state["sets"])
+        ]
+
+    def refresh_sets(self) -> None:
+        """Re-evaluate the set rules on the current mesh."""
+        if self.result is not None:
+            self.result = api.update_sets(self.result, job_from_state(self.state))
+            self.finish(self.result)
+
+    def _append_set(self, name: str, kind: str, select: dict[str, Any]) -> None:
+        taken = {s["name"] for s in self.state["sets"]}
+        name = name.strip() or f"set{len(taken) + 1}"
+        if name in taken:
+            raise ValueError(f"set {name!r} exists already")
+        before = list(self.state["sets"])
+        self.state["sets"] = [*before, {"name": name, "kind": kind, "select": select, "count": 0}]
+        try:
+            job_from_state(self.state)
+            self.refresh_sets()
+        except ValueError:
+            self.state["sets"] = before
+            raise
+
+    def add_rule_set(self) -> None:
+        """Create a set from the rule form; the value is parsed as YAML."""
+        value = yaml.safe_load(str(self.state["set_value"]))
+        select = {self.state["set_type"]: value}
+        self._append_set(self.state["set_name"], self.state["set_kind"], select)
+        self.state["set_name"] = ""
+
+    def add_picked_set(self) -> None:
+        """Create a set from the picked entities."""
+        if not len(self._picked):
+            raise ValueError("nothing is picked")
+        points = [[float(v) for v in p] for p in self._picked]
+        self._append_set(self.state["set_name"], self.state["set_kind"], {"points": points})
+        self.state["set_name"] = ""
+        self.clear_picked()
+
+    def rename_set(self, index: int, name: str) -> None:
+        """Rename a set and the rules that refer to it."""
+        sets = [dict(s) for s in self.state["sets"]]
+        old = sets[index]["name"]
+        if name == old:
+            return
+        if any(s["name"] == name for s in sets):
+            raise ValueError(f"set {name!r} exists already")
+        sets[index]["name"] = name
+        for item in sets:
+            item["select"] = {
+                key: [name if v == old else v for v in value]
+                if key in ("union", "intersection", "difference", "between")
+                else (name if key == "from" and value == old else value)
+                for key, value in item["select"].items()
+            }
+        before = self.state["sets"]
+        self.state["sets"] = sets
+        try:
+            self.refresh_sets()
+        except ValueError:
+            self.state["sets"] = before
+            raise
+
+    def clear_picked(self) -> None:
+        """Forget picked entities."""
+        self._picked = np.empty((0, 3))
+        self.state["picked_count"] = 0
+        self.redraw()
+
+    # -- picking ---------------------------------------------------------------------------
+    def box_selection(
+        self, rectangle: Sequence[float], camera: Any = None, size: Sequence[int] | None = None
+    ) -> None:
+        """Handle a click or rubber band according to ``pick_mode``.
+
+        Args:
+            rectangle: ``[xmin, xmax, ymin, ymax]`` in window pixels.
+            camera: VTK camera; defaults to the scene camera.
+            size: Window size; defaults to the scene size.
+        """
+        mode = self.state["pick_mode"]
+        if not mode:
+            return
+        if camera is None or size is None:
+            assert self.scene is not None
+            camera, size = self.scene.camera, self.scene.size()
+        if mode == "set":
+            if self.result is None:
+                raise ValueError("apply the mesh before picking sets")
+            kind = self.state["set_kind"]
+            found = picking.pick(self.result.mesh, kind, camera, size, rectangle)
+            self._picked = np.unique(np.vstack([self._picked, found]), axis=0)
+            self.state["picked_count"] = len(self._picked)
+            self.redraw()
+            return
+        centre = (0.5 * (rectangle[0] + rectangle[1]), 0.5 * (rectangle[2] + rectangle[3]))
+        self._pick_geometry(mode, camera, size, centre)
+
+    def _pick_geometry(
+        self, mode: str, camera: Any, size: Sequence[int], pixel: Sequence[float]
+    ) -> None:
+        geometry = self.geometry
+        if geometry is None:
+            raise ValueError("load a model first")
+        start, stop = picking.view_ray(camera, size, pixel)
+        cell = None
+        if isinstance(geometry, api.TriSurface):
+            hit = picking.Surface(geometry.corners).first_hit(start, stop)
+            if hit is None:
+                return
+            cell, point = hit
+        else:
+            direction = stop - start
+            offset = (geometry.vertices[0] - start) @ geometry.normal
+            point = start + direction * offset / (direction @ geometry.normal)
+        if mode == "direction":
+            axis = picking.nearest_edge_direction(geometry, point)
+            self.state["direction"] = ", ".join(f"{v:.9g}" for v in axis)
+        else:
+            if cell is None or not isinstance(geometry, api.TriSurface):
+                raise ValueError("face picking needs a 3D model")
+            normal = picking.planar_face_normal(geometry, cell)
+            if mode == "normal":
+                self.state["normal"] = ", ".join(f"{v:.9g}" for v in normal)
+                direction = np.array(parse_numbers(self.state["direction"], 3, "direction"))
+                if np.linalg.norm(np.cross(normal, direction)) < 1e-6 * np.linalg.norm(direction):
+                    # Keep the frame valid: take the global axis least aligned with the normal.
+                    other = np.eye(3)[int(np.argmin(np.abs(normal)))]
+                    self.state["direction"] = ", ".join(f"{v:.9g}" for v in other)
+            elif mode == "partition":
+                frame = api.make_frame(job_from_state(self.state).frame, geometry)
+                local = frame.axes @ normal
+                axis_id = int(np.argmax(np.abs(local)))
+                if abs(local[axis_id]) < 1 - 1e-6:
+                    raise ValueError("the face is not perpendicular to a grid axis")
+                value = float(frame.to_local(point[None])[0, axis_id])
+                key = f"bp_e{axis_id + 1}"
+                values = parse_numbers(self.state[key])
+                self.state[key] = ", ".join(f"{v:.9g}" for v in [*values, value])
+        self.state["pick_mode"] = ""
+        self.preview_grid()
+        self.redraw()
+
+    # -- save ------------------------------------------------------------------------------
+    def _require_result(self) -> api.MeshResult:
+        if self.result is None:
+            raise ValueError("apply the mesh first")
+        # Export settings may have changed since meshing.
+        return api.update_sets(self.result, job_from_state(self.state))
+
+    def save(self) -> None:
+        """Write the CGNS file and the project YAML next to it."""
+        result = self._require_result()
+        path = Path(str(self.state["save_path"]))
+        api.export(result, str(path))
+        project = path.with_suffix(".yaml")
+        api.save_project(project, result.job, result.sets, result.statistics)
+        self.state["message"] = f"wrote {path} and {project}"
+
+    def cgns_bytes(self) -> bytes:
+        """CGNS file content for download."""
+        target = self.upload_dir / "download.cgns"
+        api.export(self._require_result(), str(target))
+        return target.read_bytes()
+
+    def project_text(self) -> str:
+        """Project YAML for download."""
+        result = self._require_result()
+        target = self.upload_dir / "download.yaml"
+        api.save_project(target, result.job, result.sets, result.statistics)
+        return target.read_text(encoding="utf-8")
+
+    def open_project(self, path: Path | str) -> None:
+        """Restore the settings of a project file and load its model."""
+        job = api.load_project(path)
+        for key, value in state_from_job(job).items():
+            self.state[key] = value
+        self.load()

@@ -1,0 +1,168 @@
+r"""Headless tests of the web UI: state mapping, actions and picking.
+
+Author: Hui Zhang
+Contact: buaa.zhanghui@gmail.com
+Date: 2026-12-19
+Copyright: (c) 2026 Hui Zhang. All rights reserved.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("trame")
+pytest.importorskip("pyvista")
+
+from vtkmodules.vtkRenderingCore import vtkCamera
+
+from voxelmesh import api
+from voxelmesh.geometry import shapes
+from voxelmesh.io.stl import write_stl
+from voxelmesh_web import picking
+from voxelmesh_web.app import create_server
+from voxelmesh_web.controller import Controller
+from voxelmesh_web.state import default_state, job_from_state, state_from_job
+
+pytestmark = pytest.mark.web
+
+
+def _session(tmp_path: Path) -> Controller:
+    path = tmp_path / "box.stl"
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)
+    session = Controller({})
+    session.state.update(file_path=str(path), n="", h="0.01")
+    return session
+
+
+def _camera(position: tuple[float, float, float], up: tuple[float, float, float]) -> vtkCamera:
+    camera = vtkCamera()
+    camera.SetPosition(*position)
+    camera.SetFocalPoint(0.02, 0.015, 0.01)
+    camera.SetViewUp(*up)
+    camera.SetParallelProjection(True)
+    camera.SetParallelScale(0.03)
+    return camera
+
+
+def test_state_to_job_and_back() -> None:
+    state = default_state()
+    state.update(
+        file_path="a.step",
+        h="0.002",
+        bp_e3="0.002, 0.01",
+        segments=[{"axis": "e3", "type": "size_function", "h": "1 + s", "h_ref": "0.001"}],
+        refinement=[{"near": {"cad_faces": [1]}, "h_min": 1e-4, "d_min": 0.0, "d_max": 0.01}],
+        sets=[{"name": "top", "kind": "face", "select": {"normal": "+e3"}}],
+    )
+    job = job_from_state(state)
+    assert job.grid.breakpoints == {"e3": [0.002, 0.01]}
+    assert job.grid.axes["e3"].segments[0].h == "1 + s"
+    assert job.grid.n is None
+    assert job_from_state(state_from_job(job)) == job
+    implicit = default_state()
+    implicit.update(source="implicit", dimension=2)
+    job2 = job_from_state(implicit)
+    assert job2.input.implicit is not None
+    assert job_from_state(state_from_job(job2)) == job2
+    state["normal"] = "0, 0"
+    with pytest.raises(ValueError, match="normal"):
+        job_from_state(state)
+
+
+def test_load_preview_apply_sets_save(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.load()
+    assert session.state["watertight"] == "watertight"
+    assert "24 cells" in session.state["estimate"]
+    assert "<svg" in session.state["plot_svg"]
+    session.apply()
+    assert {"name": "cells", "value": "24"} in session.state["stats"]
+    session.state.update(set_name="top", set_type="normal", set_value="+e3")
+    session.add_rule_set()
+    assert session.state["sets"][0]["count"] == 12
+    session.state.update(set_name="both", set_type="union", set_value="[top]")
+    session.add_rule_set()
+    session.rename_set(0, "lid")
+    assert session.state["sets"][1]["select"] == {"union": ["lid"]}
+    session.state.update(set_name="bad", set_type="side", set_value="e9_min")
+    session.guard(session.add_rule_set)
+    assert "side" in session.state["error"]
+    assert len(session.state["sets"]) == 2
+    session.state["save_path"] = str(tmp_path / "out" / "m.cgns")
+    session.save()
+    zone = api.read_cgns(tmp_path / "out" / "m.cgns").zones["voxels"]
+    assert {"lid", "both", "unassigned_IFace"} <= set(zone.bcs)
+    assert session.cgns_bytes()[1:4] == b"HDF"
+    assert "lid" in session.project_text()
+    other = Controller({})
+    other.open_project(tmp_path / "out" / "m.yaml")
+    other.apply()
+    assert other.result is not None
+    assert other.result.mesh.n_cells == 24
+    session.remove("sets", 1)
+    assert [s["name"] for s in session.state["sets"]] == ["lid"]
+
+
+def test_picking_sets_and_geometry(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.apply()
+    size = (400, 400)
+    above = _camera((0.02, 0.015, 1.0), (0, 1, 0))
+    session.state.update(pick_mode="set", set_name="roof")
+    # Rubber band over the whole window: only the 12 faces seen from above.
+    session.box_selection([0, 400, 0, 400], above, size)
+    assert session.state["picked_count"] == 12
+    session.add_picked_set()
+    assert session.state["sets"][0]["count"] == 12
+    session.box_selection([200, 200, 200, 200], above, size)
+    assert session.state["picked_count"] == 1
+    session.clear_picked()
+    session.state.update(set_kind="node", pick_mode="set")
+    session.box_selection([0, 400, 0, 400], above, size)
+    assert session.state["picked_count"] == 20
+
+    front = _camera((1.0, 0.015, 0.01), (0, 0, 1))
+    session.state["pick_mode"] = "normal"
+    session.box_selection([200, 200, 200, 200], front, size)
+    np.testing.assert_allclose([float(v) for v in session.state["normal"].split(",")], [1, 0, 0])
+    # The old direction was parallel to the picked normal and has been replaced.
+    assert session.state["direction"] == "0, 1, 0"
+    session.state.update(normal="0, 0, 1", direction="1, 0, 0", pick_mode="partition")
+    session.box_selection([200, 200, 200, 200], front, size)
+    assert float(session.state["bp_e1"]) == pytest.approx(0.04)
+    session.state["pick_mode"] = "direction"
+    session.box_selection([200, 200, 325, 325], above, size)
+    direction = [abs(float(v)) for v in session.state["direction"].split(",")]
+    np.testing.assert_allclose(direction, [1, 0, 0])
+
+
+def test_project_and_view_ray_agree() -> None:
+    camera = _camera((0.5, 0.4, 0.3), (0, 0, 1))
+    camera.SetParallelProjection(False)
+    point = np.array([[0.01, 0.02, 0.005]])
+    pixel = picking.project(camera, (640, 480), point)[0]
+    start, stop = picking.view_ray(camera, (640, 480), pixel)
+    offset = np.cross(stop - start, point[0] - start) / np.linalg.norm(stop - start)
+    np.testing.assert_allclose(offset, 0.0, atol=1e-9)
+
+
+def test_2d_session() -> None:
+    session = Controller({})
+    session.state.update(source="implicit", dimension=2, n="", h="0.02")
+    session.apply()
+    assert session.result is not None
+    assert session.result.mesh.dimension == 2
+    camera = vtkCamera()
+    camera.SetPosition(0, 0, 1)
+    camera.SetFocalPoint(0, 0, 0)
+    camera.SetParallelProjection(True)
+    camera.SetParallelScale(0.3)
+    session.state["pick_mode"] = "set"
+    session.box_selection([0, 400, 0, 400], camera, (400, 400))
+    assert session.state["picked_count"] == session.result.statistics["boundary_faces"]
+
+
+def test_server_builds() -> None:
+    _, session = create_server("voxelmesh-test")
+    assert session.state["panel"] == 0

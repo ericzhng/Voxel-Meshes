@@ -10,7 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -259,6 +259,30 @@ def run(
     statistics["patches"] = {s.name: len(s.ids) for s in sets}
     report(1.0, "done")
     return MeshResult(job, geometry, mesh, statistics, sets)
+
+
+def update_sets(result: MeshResult, job: MeshJob) -> MeshResult:
+    """Re-evaluate the named sets of a finished run without remeshing.
+
+    Args:
+        result: A finished run.
+        job: Job whose ``sets`` and ``output`` replace those of the result.
+
+    Returns:
+        A new result with the same mesh.
+    """
+    job.validate()
+    geometry = result.geometry
+    local = result.mesh.frame.to_local(geometry.vertices)
+    if isinstance(geometry, TriSurface):
+        pieces, tags = local[geometry.triangles], geometry.face_tag
+    else:
+        pieces, tags = local[geometry.segments], geometry.edge_tag
+    sets = resolve_sets(
+        job.sets, result.mesh, pieces, tags, geometry.tag_names, job.output.auto_patches
+    )
+    statistics = {**result.statistics, "patches": {s.name: len(s.ids) for s in sets}}
+    return replace(result, job=job, sets=sets, statistics=statistics)
 
 
 def export(result: MeshResult, path: str | None = None) -> str:

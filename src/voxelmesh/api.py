@@ -10,7 +10,14 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 from voxelmesh.config import MeshJob, job_from_dict, job_to_dict, load_job, save_job
 from voxelmesh.export import read_cgns
+from voxelmesh.frame import Frame
+from voxelmesh.geometry.model import TriSurface
+from voxelmesh.geometry.region import PolyRegion
+from voxelmesh.geometry.validate import check_surface
+from voxelmesh.grid import RectilinearGrid
 from voxelmesh.io.project import load_project, save_project
+from voxelmesh.mesh.topology import boundary_faces, face_edges
+from voxelmesh.mesh.voxel_mesh import VoxelMesh
 from voxelmesh.pipeline import (
     CELL_BUDGET,
     Geometry,
@@ -20,16 +27,25 @@ from voxelmesh.pipeline import (
     make_frame,
     make_grid,
     run,
+    update_sets,
 )
 from voxelmesh.sets import NamedSet
 
 __all__ = [
     "CELL_BUDGET",
+    "Frame",
     "Geometry",
     "MeshJob",
     "MeshResult",
     "NamedSet",
+    "PolyRegion",
+    "RectilinearGrid",
+    "TriSurface",
+    "VoxelMesh",
+    "boundary_faces",
+    "check_surface",
     "export",
+    "face_edges",
     "job_from_dict",
     "job_to_dict",
     "load_geometry",
@@ -41,4 +57,5 @@ __all__ = [
     "run",
     "save_job",
     "save_project",
+    "update_sets",
 ]
