@@ -17,6 +17,15 @@ from trame.widgets import vuetify3 as v3
 ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf"
 DOWNLOAD_CGNS = "utils.download('mesh.cgns', trigger('download_cgns'), 'application/octet-stream')"
 DOWNLOAD_PROJECT = "utils.download('project.yaml', trigger('download_project'), 'text/yaml')"
+_VIEWS = (
+    ("iso", "Isometric view"),
+    ("front", "Front: along +e2"),
+    ("back", "Back: along -e2"),
+    ("left", "Left: along +e1"),
+    ("right", "Right: along -e1"),
+    ("top", "Top: along -e3"),
+    ("bottom", "Bottom: along +e3"),
+)
 _PICK_HINTS = (
     "({set: 'Click or drag to select', normal: 'Click a planar face', "
     "direction: 'Click near an edge', partition: 'Click a planar face'})[pick_mode]"
@@ -83,18 +92,29 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         html.Div(style="position:absolute;top:12px;left:12px;z-index:2", v_if="model_info"),
         v3.VCard(elevation=2, classes="d-flex align-center pa-1"),
     ):
-        _tool("mdi-fit-to-screen-outline", "Fit (isometric)", click=(actions["view"], "['iso']"))
-        for axis in "xyz":
+        for name, tip in _VIEWS:
             v3.VBtn(
-                axis.upper(),
-                title=f"Look along {axis.upper()}",
+                name,
+                title=tip,
                 size="small",
                 variant="text",
-                min_width=32,
+                min_width=40,
+                classes="px-2",
                 v_if="dimension == 3",
-                click=(actions["view"], f"['{axis}']"),
+                click=(actions["view"], f"['{name}']"),
             )
+        _tool(
+            "mdi-fit-to-screen-outline",
+            "Fit the model in the window",
+            v_if="dimension == 2",
+            click=(actions["view"], "['top']"),
+        )
         v3.VDivider(vertical=True, classes="mx-1")
+        _tool(
+            "mdi-axis-arrow-lock",
+            "Align the coordinate frame and grid with the model",
+            click=actions["align"],
+        )
         _tool(
             "mdi-vector-polyline",
             "Show the CAD outline over the mesh",

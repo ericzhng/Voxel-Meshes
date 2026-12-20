@@ -18,6 +18,19 @@ from voxelmesh import api
 from voxelmesh_web import picking
 
 _SET_COLORS = ("orange", "magenta", "cyan", "yellow", "lime", "red", "blue", "brown")
+# name -> (direction towards the eye, up), both in frame coordinates (e1, e2, e3).
+VIEWS = {
+    name: (np.array(eye, dtype=float), np.array(up, dtype=float))
+    for name, eye, up in (
+        ("iso", (1, -1, 1), (0, 0, 1)),
+        ("front", (0, -1, 0), (0, 0, 1)),
+        ("back", (0, 1, 0), (0, 0, 1)),
+        ("left", (-1, 0, 0), (0, 0, 1)),
+        ("right", (1, 0, 0), (0, 0, 1)),
+        ("top", (0, 0, 1), (0, 1, 0)),
+        ("bottom", (0, 0, -1), (0, -1, 0)),
+    )
+}
 _AXIS_COLORS = ("red", "green", "blue")
 
 
@@ -296,14 +309,15 @@ class Scene:
         if len(points):
             self._put("picked", pv.PolyData(points), color="red", point_size=12, lighting=False)
 
-    def look_along(self, direction: str) -> None:
-        """Standard views: ``"iso"``, or down the global ``"x"``, ``"y"`` or ``"z"`` axis."""
-        if direction == "iso":
-            self.plotter.view_isometric()
-        else:
-            vector = [float(direction == axis) for axis in "xyz"]
-            up = (0.0, 1.0, 0.0) if direction == "z" else (0.0, 0.0, 1.0)
-            self.plotter.view_vector(vector, viewup=up)
+    def look_along(self, view: str, axes: NDArray[np.float64]) -> None:
+        """Show one of the standard views of a frame.
+
+        Args:
+            view: A key of :data:`VIEWS`, e.g. ``"front"`` or ``"iso"``.
+            axes: Unit vectors ``e1, e2, e3`` as rows ``(3, 3)``.
+        """
+        eye, up = VIEWS[view]
+        self.plotter.view_vector(eye @ axes, viewup=up @ axes)
         self.plotter.reset_camera()
         self.camera_moved = True
 

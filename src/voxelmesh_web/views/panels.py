@@ -138,6 +138,8 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note("The voxel axes: e1 follows the direction, e3 the normal.")
+    _button("Align to model", actions["align"], primary=True)
+    _note("Turns the frame and grid to follow the flat faces or straight edges.")
     with html.Div(v_if="dimension == 3"):
         _heading("Preset planes")
         for name in ("XY", "YZ", "ZX"):

@@ -267,6 +267,68 @@ def planar_face_normal(surface: api.TriSurface, cell: int) -> NDArray[np.float64
     return np.asarray(total / length, dtype=np.float64)
 
 
+def _directions(vectors: NDArray[np.float64]) -> list[tuple[NDArray[np.float64], float]]:
+    """Group parallel and antiparallel vectors; ``(unit axis, total length)``, largest first.
+
+    Ties go to the axis closest to global z, then y, so symmetric models keep global axes.
+    """
+    lengths = np.linalg.norm(vectors, axis=1)
+    vectors, lengths = vectors[lengths > 0], lengths[lengths > 0]
+    units = vectors / lengths[:, None]
+    # One sign per line: the largest component is positive.
+    lead = units[np.arange(len(units)), np.argmax(np.abs(units), axis=1)]
+    units *= np.where(lead < 0, -1.0, 1.0)[:, None]
+    _, group = np.unique(np.round(units, 3), axis=0, return_inverse=True)
+    group = group.reshape(-1)
+    totals = np.bincount(group, weights=lengths)
+    out = []
+    for index in np.flatnonzero(totals >= 0.02 * lengths.sum()):
+        members = group == index
+        axis = (units[members] * lengths[members, None]).sum(axis=0)
+        out.append((axis / np.linalg.norm(axis), float(totals[index])))
+    top = max((size for _, size in out), default=1.0)
+    out.sort(key=lambda g: (-round(g[1] / top, 3), -abs(g[0][2]), -abs(g[0][1])))
+    return out
+
+
+def aligned_axes(
+    geometry: api.Geometry,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Frame that follows the flat faces of a body, or the straight edges of a 2D region.
+
+    In 3D the normal ``e3`` is that of the largest set of parallel flat faces and ``e2`` that of
+    the largest set perpendicular to it. In 2D ``e1`` follows the longest set of parallel edges.
+
+    Args:
+        geometry: Surface or region.
+
+    Returns:
+        ``(normal, direction)``: unit vectors ``(3,)`` for ``e3`` and ``e1``.
+
+    Raises:
+        ValueError: If the model has no dominant flat face or straight edge, e.g. a sphere.
+    """
+    if isinstance(geometry, api.PolyRegion):
+        ends = geometry.vertices[geometry.segments]
+        edges = _directions(ends[:, 1] - ends[:, 0])
+        if not edges:
+            raise ValueError("the outline has no straight edges to align with")
+        normal = np.asarray(geometry.normal, dtype=np.float64)
+        return normal, edges[0][0]
+    faces = _directions(geometry.area_vectors())
+    if not faces:
+        raise ValueError("the model has no flat faces to align with")
+    normal = faces[0][0]
+    side = next((axis for axis, _ in faces[1:] if abs(axis @ normal) < 1e-3), None)
+    if side is None:
+        # Only one flat direction (a cylinder): take the global axis least aligned with it.
+        other = np.eye(3)[int(np.argmin(np.abs(normal)))]
+        side = np.cross(normal, other)
+    side = side - (side @ normal) * normal
+    direction = np.cross(side / np.linalg.norm(side), normal)
+    return normal, np.asarray(direction, dtype=np.float64)
+
+
 def nearest_edge_direction(
     geometry: api.Geometry, point: NDArray[np.float64]
 ) -> NDArray[np.float64]:

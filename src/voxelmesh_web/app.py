@@ -186,6 +186,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "save": guarded(session.save),
         "open_project": guarded(lambda: session.open_project(state.project_path)),
         "view": guarded(session.view),
+        "align": guarded(session.align_frame),
     }
 
     @state.change("upload")

@@ -205,9 +205,9 @@ def test_standard_views_and_model_name(tmp_path: Path) -> None:
     session.scene = Scene()
     session.load()
     assert session.state["model_name"] == "box.stl"
-    session.view("x")
+    session.view("right")
     np.testing.assert_allclose(session.scene.camera.direction, [-1, 0, 0], atol=1e-9)
-    session.view("z")
+    session.view("top")
     np.testing.assert_allclose(session.scene.camera.direction, [0, 0, -1], atol=1e-9)
 
 

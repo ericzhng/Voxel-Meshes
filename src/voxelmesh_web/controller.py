@@ -177,12 +177,42 @@ class Controller:
         self.preview_grid()
         self.redraw(reset_camera=True)
 
-    def view(self, direction: str) -> None:
-        """Look at the model from ``"iso"`` or along the global ``"x"``, ``"y"`` or ``"z"``."""
+    def view(self, name: str) -> None:
+        """Show a standard view aligned with the coordinate frame.
+
+        A 2D model is always seen face on.
+
+        Args:
+            name: ``"iso"``, ``"front"``, ``"back"``, ``"left"``, ``"right"``, ``"top"`` or
+                ``"bottom"``.
+        """
         if self.scene is None:
             return
-        self.scene.look_along(direction)
+        axes = np.eye(3)
+        if self.geometry is not None:
+            frame = api.make_frame(job_from_state(self.state).frame, self.geometry)
+            if frame.dimension == 2:
+                self.scene.look_at(frame)
+                self._refresh()
+                return
+            axes = frame.axes
+        self.scene.look_along(name, axes)
         self._refresh()
+
+    def align_frame(self) -> None:
+        """Turn the coordinate frame, and with it the grid, to follow the model."""
+        if self.geometry is None:
+            raise ValueError("load a model first")
+        normal, direction = picking.aligned_axes(self.geometry)
+        # Adding zero turns -0.0 into 0.0 in the form fields.
+        self.state["normal"] = ", ".join(f"{v:.9g}" for v in normal.round(12) + 0.0)
+        self.state["direction"] = ", ".join(f"{v:.9g}" for v in direction.round(12) + 0.0)
+        self.result = None
+        self.state["stats"] = []
+        self.preview_grid()
+        self.redraw()
+        self.view("iso")
+        self.state["message"] = "Coordinate frame aligned with the model"
 
     # -- frame and grid --------------------------------------------------------------------
     def preset(self, name: str) -> None:
