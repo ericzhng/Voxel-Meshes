@@ -234,3 +234,31 @@ def test_scene_reuses_its_actors(tmp_path: Path) -> None:
     session.redraw()
     assert actors["mesh"] is first
     assert first.mapper.dataset.bounds[1] == pytest.approx(0.02)
+
+
+def test_align_frame_follows_a_tilted_box(tmp_path: Path) -> None:
+    box = shapes.box((0, 0, 0), (0.1, 0.06, 0.04))
+    a, b = np.radians(30.0), np.radians(20.0)
+    spin = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    tip = np.array([[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]])
+    turn = tip @ spin
+    path = tmp_path / "tilted.stl"
+    write_stl(api.TriSurface.create(box.vertices @ turn.T, box.triangles), path)
+    session = Controller({})
+    # Just above 10 mm: STL stores single precision, so 60 mm may read as 60.000001 mm.
+    session.state.update(file_path=str(path), n="", h="0.0101")
+    session.load()
+    session.align_frame()
+    session.apply()
+    assert session.result is not None
+    # The grid now follows the box: its sides are the grid's sides and every cell is full.
+    assert session.result.mesh.grid.shape == (10, 6, 4)
+    assert session.result.mesh.n_cells == 240
+
+
+def test_align_keeps_global_axes_and_rejects_a_sphere() -> None:
+    normal, direction = picking.aligned_axes(shapes.box((0, 0, 0), (0.1, 0.1, 0.1)))
+    np.testing.assert_allclose(normal, [0, 0, 1])
+    np.testing.assert_allclose(direction, [1, 0, 0])
+    with pytest.raises(ValueError, match="flat faces"):
+        picking.aligned_axes(shapes.sphere(0.05))
