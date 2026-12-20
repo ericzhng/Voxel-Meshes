@@ -1,0 +1,30 @@
+@echo off
+rem Start the Voxel Meshes web UI and open it in the default browser.
+rem
+rem Usage: run_app.bat [trame options]     e.g.  run_app.bat --port 8090
+rem Set VOXELMESH_PYTHON to use another interpreter than conda env env_api.
+rem
+rem Author: Hui Zhang <buaa.zhanghui@gmail.com>
+rem Date: 2026-12-20
+rem Copyright: (c) 2026 Hui Zhang. All rights reserved.
+setlocal
+
+if not defined VOXELMESH_PYTHON set "VOXELMESH_PYTHON=%USERPROFILE%\.conda\envs\env_api\python.exe"
+if not exist "%VOXELMESH_PYTHON%" (
+    echo Python not found: "%VOXELMESH_PYTHON%"
+    echo Set VOXELMESH_PYTHON to the python.exe of an environment with the app's dependencies.
+    pause
+    exit /b 1
+)
+
+rem The package need not be installed: import it from src next to this file.
+set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
+
+echo Starting Voxel Meshes. Close this window or press Ctrl+C to stop.
+"%VOXELMESH_PYTHON%" -m voxelmesh_web %*
+if errorlevel 1 (
+    echo.
+    echo The app stopped with an error. See the messages above.
+    pause
+    exit /b 1
+)
