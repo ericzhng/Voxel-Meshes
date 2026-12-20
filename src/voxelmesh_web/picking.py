@@ -8,15 +8,40 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
+from vtkmodules.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 from vtkmodules.vtkCommonCore import mutable, vtkPoints
 from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData, vtkStaticCellLocator
 from vtkmodules.vtkRenderingCore import vtkCamera
 
 from voxelmesh import api
+
+
+def client_camera(data: Mapping[str, Any]) -> vtkCamera:
+    """Camera of the browser view from the description sent with a selection.
+
+    Args:
+        data: ``position``, ``focalPoint``, ``viewUp``, ``parallelProjection``,
+            ``parallelScale`` and ``viewAngle`` as reported by vtk.js.
+
+    Returns:
+        An equivalent VTK camera.
+    """
+    camera = vtkCamera()
+    camera.SetPosition(*data["position"])
+    camera.SetFocalPoint(*data["focalPoint"])
+    camera.SetViewUp(*data["viewUp"])
+    camera.SetParallelProjection(bool(data["parallelProjection"]))
+    camera.SetParallelScale(float(data["parallelScale"]))
+    camera.SetViewAngle(float(data["viewAngle"]))
+    # The default near plane (1 cm) would cut small models off.
+    distance = camera.GetDistance()
+    camera.SetClippingRange(1e-3 * distance, 1e3 * distance)
+    return camera
 
 
 def project(
@@ -36,12 +61,17 @@ class Surface:
 
     def __init__(self, polygons: NDArray[np.float64]) -> None:
         """Build a locator over ``(F, k, 3)`` polygons."""
+        count, size = polygons.shape[:2]
         points = vtkPoints()
+        corners = np.ascontiguousarray(polygons.reshape(-1, 3))
+        points.SetData(numpy_to_vtk(corners, deep=1))  # type: ignore[no-untyped-call]
         cells = vtkCellArray()
-        for polygon in polygons:
-            cells.InsertNextCell(len(polygon))
-            for p in polygon:
-                cells.InsertCellPoint(points.InsertNextPoint(*p))
+        offsets = np.arange(count + 1, dtype=np.int64) * size
+        ids = np.arange(count * size, dtype=np.int64)
+        cells.SetData(
+            numpy_to_vtkIdTypeArray(offsets, deep=1),  # type: ignore[no-untyped-call]
+            numpy_to_vtkIdTypeArray(ids, deep=1),  # type: ignore[no-untyped-call]
+        )
         self._data = vtkPolyData()
         self._data.SetPoints(points)
         self._data.SetPolys(cells)

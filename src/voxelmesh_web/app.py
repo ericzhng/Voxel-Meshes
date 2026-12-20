@@ -19,6 +19,7 @@ from trame.widgets import vtk as vtk_widgets
 from trame.widgets import vuetify3 as v3
 
 from voxelmesh import api
+from voxelmesh_web import picking
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.render import Scene
 from voxelmesh_web.state import default_state
@@ -26,6 +27,19 @@ from voxelmesh_web.views import build_drawer
 
 _log = logging.getLogger(__name__)
 
+# Mouse bindings of the browser view: wheel zooms and middle button pans in both.
+_COMMON_CONTROLS = [
+    {"button": 2, "action": "Pan"},
+    {"button": 3, "action": "Zoom", "scrollEnabled": True},
+]
+_MOVE_CONTROLS = [
+    {"button": 1, "action": "Rotate"},
+    {"button": 1, "action": "Pan", "shift": True},
+    {"button": 1, "action": "Zoom", "control": True},
+    {"button": 1, "action": "Roll", "alt": True},
+    *_COMMON_CONTROLS,
+]
+_SELECT_CONTROLS = [{"button": 1, "action": "Select"}, *_COMMON_CONTROLS]
 _DISPLAY_KEYS = ("clip_enabled", "clip_axis", "clip_position", "show_overlay", "show_pinch")
 _FORM_KEYS = (
     "normal",
@@ -56,12 +70,18 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     view: dict[str, Any] = {}
 
     def refresh() -> None:
-        if "view" in view:
-            view["view"].update()
+        if "view" not in view:
+            return
+        view["view"].update()
+        if scene.camera_moved:
+            view["view"].push_camera()
+            scene.camera_moved = False
 
     session = Controller(state, scene, refresh)
     state.update(
         {
+            "move_controls": _MOVE_CONTROLS,
+            "select_controls": _SELECT_CONTROLS,
             "seg_axis": "e1",
             "seg_type": "uniform",
             "seg_n": "",
@@ -192,7 +212,11 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         session.guard(session.refresh_sets)
 
     def on_box(event: dict[str, Any]) -> None:
-        session.guard(lambda: session.box_selection(event["selection"]))
+        def select() -> None:
+            camera = picking.client_camera(event["camera"])
+            session.box_selection(event["selection"], camera, event["size"])
+
+        session.guard(select)
 
     @server.trigger("download_cgns")
     def download_cgns() -> Any:
@@ -224,8 +248,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             layout.content,
             v3.VContainer(fluid=True, classes="pa-0 fill-height"),
         ):
-            view["view"] = vtk_widgets.VtkRemoteView(
+            view["view"] = vtk_widgets.VtkLocalView(
                 scene.plotter.render_window,
+                interactor_settings=("pick_mode ? select_controls : move_controls",),
                 box_selection=("pick_mode !== ''",),
                 box_selection_change=(on_box, "[$event]"),
             )

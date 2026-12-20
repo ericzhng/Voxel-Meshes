@@ -19,7 +19,6 @@ from voxelmesh_web import picking
 
 _SET_COLORS = ("orange", "magenta", "cyan", "yellow", "lime", "red", "blue", "brown")
 _AXIS_COLORS = ("red", "green", "blue")
-_VTK_QUAD, _VTK_HEXAHEDRON, _VTK_LINE = 9, 12, 3
 
 
 def geometry_data(geometry: api.Geometry) -> pv.PolyData:
@@ -35,13 +34,32 @@ def geometry_data(geometry: api.Geometry) -> pv.PolyData:
     return data
 
 
-def voxel_data(mesh: api.VoxelMesh) -> pv.UnstructuredGrid:
-    """Kept cells with ``fraction`` and ``pinch`` cell arrays."""
-    points, connectivity, cells = mesh.unstructured()
-    size = connectivity.shape[1]
-    table = np.column_stack([np.full(len(connectivity), size), connectivity]).ravel()
-    kind = _VTK_HEXAHEDRON if mesh.dimension == 3 else _VTK_QUAD
-    data = pv.UnstructuredGrid(table, np.full(len(connectivity), kind, np.uint8), points)
+def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) -> pv.PolyData:
+    """Visible quads of the kept cells with ``fraction`` and ``pinch`` cell arrays.
+
+    Only the outer faces are drawn in 3D, so the data sent to the browser grows with the surface
+    of the mesh and not with its volume.
+
+    Args:
+        mesh: The mesh.
+        mask: Cells to show; defaults to the kept cells.
+
+    Returns:
+        Quads in global coordinates.
+    """
+    shown = mesh.cell_mask if mask is None else mask
+    if mesh.dimension == 3:
+        faces = api.boundary_faces(shown)
+        cells = faces.cell
+        nodes = tuple(n + 1 for n in mesh.grid.shape)
+        corners = faces.node_indices().reshape(-1, 3)
+        flat = np.ravel_multi_index((corners[:, 0], corners[:, 1], corners[:, 2]), nodes)
+        used, quads = np.unique(flat, return_inverse=True)
+        points = mesh.node_points(np.stack(np.unravel_index(used, nodes), axis=1))
+        quads = quads.reshape(-1, 4)
+    else:
+        points, quads, cells = mesh.unstructured()
+    data = pv.PolyData.from_regular_faces(points, quads)
     index = tuple(cells.T)
     data.cell_data["fraction"] = mesh.fraction[index]
     data.cell_data["pinch"] = mesh.pinch_filled[index].astype(np.uint8)
@@ -78,6 +96,8 @@ class Scene:
         self.plotter = pv.Plotter(off_screen=True)
         self.plotter.set_background("white")
         self._parallel = False
+        # Set when the server moves the camera, so that the browser can follow.
+        self.camera_moved = False
 
     @property
     def camera(self) -> Any:
@@ -129,7 +149,7 @@ class Scene:
         length = 0.3 * float(np.max(high - low))
         origin = frame.to_global(low[None])[0]
         for axis in range(dim):
-            arrow = pv.Arrow(origin, frame.axes[axis], scale=length)
+            arrow = pv.Arrow(start=origin, direction=frame.axes[axis], scale=length)
             self.plotter.add_mesh(arrow, color=_AXIS_COLORS[axis], name=f"axis{axis}")
         if dim != 3:
             return
@@ -161,31 +181,33 @@ class Scene:
         """
         if not mesh.n_cells:
             return
-        data: Any = voxel_data(mesh)
+        mask = mesh.cell_mask
         if clip is not None:
             axis, position = clip
             nodes = mesh.grid.nodes[axis]
-            local = np.array([0.5 * (x[0] + x[-1]) for x in mesh.grid.nodes])
-            local[axis] = nodes[0] + position * (nodes[-1] - nodes[0])
-            data = data.clip(
-                normal=mesh.frame.axes[axis],
-                origin=mesh.frame.to_global(local[None])[0],
-                crinkle=True,
-            )
-        if not data.n_cells:
+            cut = nodes[0] + position * (nodes[-1] - nodes[0])
+            # Keep every cell that starts below the cut.
+            shape = [1] * mesh.dimension
+            shape[axis] = -1
+            mask = mask & (nodes[:-1] < cut).reshape(shape)
+        if not mask.any():
             return
+        data = voxel_surface(mesh, mask)
         self.plotter.add_mesh(
             data,
             scalars="fraction",
             clim=(0.0, 1.0),
             show_edges=True,
             cmap="viridis",
+            # The browser view has a single headlight: keep slanted faces bright.
+            ambient=0.45,
+            diffuse=0.65,
             scalar_bar_args={"vertical": True, "position_x": 0.9, "position_y": 0.25},
             name="mesh",
         )
-        filled = data.cell_data["pinch"].astype(bool)
+        filled = np.asarray(data.cell_data["pinch"], dtype=bool)
         if pinch and filled.any():
-            marked = data.extract_cells(np.flatnonzero(filled))
+            marked = pv.PolyData.from_regular_faces(data.points, data.regular_faces[filled])
             self.plotter.add_mesh(
                 marked, color="red", style="wireframe", line_width=4, name="pinch"
             )
@@ -220,6 +242,7 @@ class Scene:
                 self._parallel = False
             self.plotter.view_isometric()
         self.plotter.reset_camera()
+        self.camera_moved = True
 
 
 def set_color(number: int) -> str:
@@ -227,4 +250,4 @@ def set_color(number: int) -> str:
     return _SET_COLORS[number % len(_SET_COLORS)]
 
 
-__all__ = ["Scene", "geometry_data", "picking", "set_color", "set_data", "voxel_data"]
+__all__ = ["Scene", "geometry_data", "picking", "set_color", "set_data", "voxel_surface"]
