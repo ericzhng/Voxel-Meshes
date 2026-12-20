@@ -1,0 +1,152 @@
+r"""Tests for CGNS export, the pipeline and the CLI.
+
+Author: Hui Zhang
+Contact: buaa.zhanghui@gmail.com
+Date: 2026-12-19
+Copyright: (c) 2026 Hui Zhang. All rights reserved.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import h5py
+import numpy as np
+import pytest
+
+from voxelmesh import api
+from voxelmesh.cli import main
+from voxelmesh.export import read_cgns, write_cgns
+from voxelmesh.geometry import shapes
+from voxelmesh.io.stl import write_stl
+
+
+def _job(tmp_path: Path, **overrides: Any) -> api.MeshJob:
+    path = tmp_path / "sphere.stl"
+    write_stl(shapes.sphere(0.01, 48), path)
+    data: dict[str, Any] = {"input": {"path": str(path)}, "grid": {"h": 0.0025}}
+    data.update(overrides)
+    return api.job_from_dict(data)
+
+
+def test_structured_round_trip(tmp_path: Path) -> None:
+    result = api.run(_job(tmp_path))
+    mesh = result.mesh
+    assert result.statistics["volume_error_percent"] == pytest.approx(0.0, abs=8.0)
+    out = tmp_path / "s.cgns"
+    write_cgns(out, mesh)
+    data = read_cgns(out)
+    assert (data.cell_dim, data.phys_dim) == (3, 3)
+    zone = data.zones["voxels"]
+    assert zone.kind == "Structured"
+    np.testing.assert_array_equal(zone.cell_data["CellMask"], mesh.cell_mask)
+    np.testing.assert_allclose(zone.cell_data["VolumeFraction"], mesh.fraction)
+    np.testing.assert_array_equal(zone.node_data["NodeMask"], mesh.node_mask())
+    np.testing.assert_allclose(zone.coordinates[:, 0, 0, 0], mesh.grid.nodes[0])
+    np.testing.assert_allclose(zone.coordinates[0, :, 0, 1], mesh.grid.nodes[1])
+    np.testing.assert_allclose(zone.grid["NodesE3"], mesh.grid.nodes[2])
+    assert zone.grid["GhostLayers"][0] == 0
+
+
+def test_ghost_layers_pad_with_void(tmp_path: Path) -> None:
+    mesh = api.run(_job(tmp_path)).mesh
+    write_cgns(tmp_path / "g.cgns", mesh, ghost_layers=2)
+    zone = read_cgns(tmp_path / "g.cgns").zones["voxels"]
+    mask = zone.cell_data["CellMask"]
+    assert mask.shape == tuple(n + 4 for n in mesh.grid.shape)
+    assert mask.sum() == mesh.n_cells
+    assert not mask[:2].any()
+    assert zone.grid["GhostLayers"][0] == 2
+
+
+def test_unstructured_indices_are_one_based(tmp_path: Path) -> None:
+    mesh = api.run(_job(tmp_path)).mesh
+    write_cgns(tmp_path / "u.cgns", mesh, layout="both")
+    data = read_cgns(tmp_path / "u.cgns")
+    assert set(data.zones) == {"voxels", "elements"}
+    zone = data.zones["elements"]
+    kind, hexes = zone.elements["Elements"]
+    assert (kind, hexes.shape) == (17, (mesh.n_cells, 8))
+    assert hexes.min() == 1
+    assert hexes.max() == len(zone.coordinates)
+    corners = zone.coordinates[hexes - 1]
+    edges = corners[:, [1, 3, 4]] - corners[:, [0]]
+    assert np.all(np.linalg.det(edges) > 0)
+
+
+@pytest.mark.web
+@pytest.mark.parametrize("layout", ["structured", "unstructured"])
+def test_vtk_reader_loads_the_file(tmp_path: Path, layout: str) -> None:
+    pyvista = pytest.importorskip("pyvista")
+    mesh = api.run(_job(tmp_path)).mesh
+    out = tmp_path / f"{layout}.cgns"
+    write_cgns(out, mesh, layout=layout)
+    reader = pyvista.get_reader(str(out))
+    reader.load_boundary_patch = False
+    block = reader.read()["Base"][0]
+    assert block.n_cells == (mesh.grid.n_cells if layout == "structured" else mesh.n_cells)
+    kept = block.threshold(0.5, scalars="CellMask", preference="cell")
+    assert kept.n_cells == mesh.n_cells
+    assert kept.volume == pytest.approx(mesh.volume(), rel=1e-6)
+
+
+def _cgnscheck() -> str | None:
+    extra = os.pathsep.join(str(Path(sys.prefix) / d) for d in ("Library/bin", "bin"))
+    return shutil.which("cgnscheck", path=extra + os.pathsep + os.environ.get("PATH", ""))
+
+
+@pytest.mark.cgns
+@pytest.mark.skipif(_cgnscheck() is None, reason="cgnscheck (conda-forge cgns) is not installed")
+def test_cgnscheck_is_clean(tmp_path: Path) -> None:
+    out = tmp_path / "c.cgns"
+    write_cgns(out, api.run(_job(tmp_path)).mesh, layout="both", ghost_layers=1)
+    tool = _cgnscheck()
+    assert tool is not None
+    done = subprocess.run([tool, str(out)], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "ERROR" not in done.stdout
+
+
+def test_file_attributes_follow_adf_mapping(tmp_path: Path) -> None:
+    write_cgns(tmp_path / "a.cgns", api.run(_job(tmp_path)).mesh)
+    with h5py.File(tmp_path / "a.cgns") as file:
+        zone = file["Base/voxels"]
+        assert bytes(zone.attrs["label"]) == b"Zone_t"
+        assert bytes(zone.attrs["type"]) == b"I4"
+        assert " data" in zone
+
+
+def test_budget_and_progress(tmp_path: Path) -> None:
+    job = _job(tmp_path)
+    with pytest.raises(ValueError, match="budget"):
+        api.run(job, cell_budget=10)
+    stages: list[float] = []
+    api.run(job, progress=lambda value, _: stages.append(value))
+    assert stages == sorted(stages)
+    assert stages[-1] == 1.0
+
+
+def test_refinement_in_job(tmp_path: Path) -> None:
+    near = {"plane": {"axis": "e3", "coordinate": 0.0}}
+    job = _job(
+        tmp_path,
+        grid={"h": 0.0025, "refinement": [{"near": near, "h_min": 0.0005, "d_max": 0.004}]},
+    )
+    grid = api.run(job).mesh.grid
+    assert grid.sizes(2).min() <= 0.0006
+    assert grid.shape[0] == 8
+
+
+def test_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    job = _job(tmp_path)
+    yaml_path = tmp_path / "job.yaml"
+    api.save_job(job, yaml_path)
+    out = tmp_path / "out" / "m.cgns"
+    assert main(["run", str(yaml_path), "-o", str(out)]) == 0
+    assert out.is_file()
+    assert "volume_error_percent" in capsys.readouterr().out
+    assert main(["run", str(yaml_path)]) == 1
+    assert "no output file" in capsys.readouterr().err

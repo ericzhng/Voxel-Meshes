@@ -31,6 +31,9 @@ dependencies = [
 web = ["pyvista>=0.44", "vtk>=9.3", "trame>=3.6", "trame-vtk>=2.8", "trame-vuetify>=2.7"]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
 
+[project.scripts]
+voxelmesh = "voxelmesh.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
