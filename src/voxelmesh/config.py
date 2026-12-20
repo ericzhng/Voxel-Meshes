@@ -152,7 +152,6 @@ class VoxelizeSpec:
     samples_per_axis: int = 4
     pinch: str = "fill"
     min_component_cells: int = 0
-    seed: int = 0
 
 
 @dataclass

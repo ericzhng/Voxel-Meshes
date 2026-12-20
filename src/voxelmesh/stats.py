@@ -1,0 +1,66 @@
+r"""Module: voxelmesh.stats
+
+Description: Mesh statistics.
+
+Author: Hui Zhang
+Contact: buaa.zhanghui@gmail.com
+Date: 2026-12-19
+Copyright: (c) 2026 Hui Zhang. All rights reserved.
+"""
+
+from typing import Any
+
+import numpy as np
+
+from voxelmesh.mesh.pinch import count_pinches
+from voxelmesh.mesh.topology import boundary_faces, count_components
+from voxelmesh.mesh.voxel_mesh import VoxelMesh
+
+
+def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> dict[str, Any]:
+    """Summarize a mesh.
+
+    Args:
+        mesh: The voxel mesh.
+        geometry_volume: Reference volume (m^3), or area (m^2) in 2D.
+
+    Returns:
+        Plain data: counts, grid shape, volumes, cell sizes, aspect ratio, grading, components
+        and remaining pinches.
+    """
+    grid = mesh.grid
+    sizes = [grid.sizes(a) for a in range(grid.dimension)]
+    used = [
+        np.flatnonzero(mesh.cell_mask.any(axis=tuple(b for b in range(grid.dimension) if b != a)))
+        for a in range(grid.dimension)
+    ]
+    aspect = 0.0
+    if mesh.n_cells:
+        cells = np.argwhere(mesh.cell_mask)
+        lengths = np.stack([s[cells[:, a]] for a, s in enumerate(sizes)], axis=1)
+        aspect = float(np.max(lengths.max(axis=1) / lengths.min(axis=1)))
+    grading = [
+        float(max(np.max(s[1:] / s[:-1]), np.max(s[:-1] / s[1:]))) if len(s) > 1 else 1.0
+        for s in sizes
+    ]
+    volume = mesh.volume()
+    stats: dict[str, Any] = {
+        "grid_shape": list(grid.shape),
+        "box_cells": grid.n_cells,
+        "cells": mesh.n_cells,
+        "active_range": [[int(u[0]), int(u[-1]) + 1] if len(u) else [0, 0] for u in used],
+        "nodes": int(np.count_nonzero(mesh.node_mask())),
+        "boundary_faces": len(boundary_faces(mesh.cell_mask)),
+        "pinch_filled": int(np.count_nonzero(mesh.pinch_filled)),
+        "pinches_remaining": count_pinches(mesh.cell_mask),
+        "components": count_components(mesh.cell_mask)[1],
+        "volume": volume,
+        "cell_size_min": [float(s.min()) for s in sizes],
+        "cell_size_max": [float(s.max()) for s in sizes],
+        "max_aspect_ratio": aspect,
+        "max_grading": grading,
+    }
+    if geometry_volume:
+        stats["geometry_volume"] = geometry_volume
+        stats["volume_error_percent"] = 100.0 * (volume - geometry_volume) / geometry_volume
+    return stats
