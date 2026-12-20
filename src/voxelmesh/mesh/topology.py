@@ -113,6 +113,60 @@ def boundary_faces(mask: NDArray[np.bool_]) -> BoundaryFaces:
     return BoundaryFaces(axis, outward, index, cell)
 
 
+@dataclass(frozen=True)
+class BoundaryEdges:
+    """Edges of the boundary faces of a 3D mesh.
+
+    Attributes:
+        axis: Direction of each edge ``(E,)``.
+        index: Node index of its lower end ``(E, 3)``.
+    """
+
+    axis: NDArray[np.int64]
+    index: NDArray[np.int64]
+
+    def __len__(self) -> int:
+        """Number of edges."""
+        return len(self.axis)
+
+    def node_indices(self) -> NDArray[np.int64]:
+        """Grid node indices of both ends ``(E, 2, 3)``."""
+        ends = np.repeat(self.index[:, None, :], 2, axis=1)
+        ends[np.arange(len(self)), 1, self.axis] += 1
+        return ends
+
+    def centroids(self, grid: RectilinearGrid) -> NDArray[np.float64]:
+        """Edge midpoints ``(E, 3)`` in local coordinates."""
+        ends = self.node_indices()
+        out = np.empty(self.index.shape)
+        for a in range(3):
+            out[:, a] = 0.5 * (grid.nodes[a][ends[:, 0, a]] + grid.nodes[a][ends[:, 1, a]])
+        return out
+
+
+def face_edges(
+    faces: BoundaryFaces, shape: tuple[int, ...]
+) -> tuple[BoundaryEdges, NDArray[np.int64]]:
+    """Unique edges of 3D boundary faces.
+
+    Args:
+        faces: Boundary faces.
+        shape: Cell counts of the grid.
+
+    Returns:
+        The edges, and the four edge ids of every face ``(F, 4)``.
+    """
+    loop = faces.node_indices()
+    other = np.roll(loop, -1, axis=1)
+    low = np.minimum(loop, other).reshape(-1, 3)
+    axis = np.argmax(loop != other, axis=2).reshape(-1)
+    nodes = tuple(n + 1 for n in shape)
+    keys = np.ravel_multi_index((low[:, 0], low[:, 1], low[:, 2]), nodes) * 3 + axis
+    unique, inverse = np.unique(keys, return_inverse=True)
+    index = np.stack(np.unravel_index(unique // 3, nodes), axis=1)
+    return BoundaryEdges(unique % 3, index), inverse.reshape(len(faces), 4)
+
+
 def count_components(mask: NDArray[np.bool_]) -> tuple[NDArray[np.int32], int]:
     """Label face-connected components; returns the labels and their number."""
     labels, count = ndimage.label(mask)

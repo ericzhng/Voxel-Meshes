@@ -27,6 +27,7 @@ from voxelmesh.io import load_surface
 from voxelmesh.mesh.pinch import resolve_pinches
 from voxelmesh.mesh.topology import drop_small_components
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
+from voxelmesh.sets import NamedSet, resolve_sets
 from voxelmesh.stats import mesh_statistics
 from voxelmesh.voxelize import fraction_3d
 
@@ -47,13 +48,16 @@ class MeshResult:
         job: The job that was run.
         geometry: Input geometry in global coordinates.
         mesh: The voxel mesh.
-        statistics: See :func:`voxelmesh.stats.mesh_statistics`.
+        statistics: See :func:`voxelmesh.stats.mesh_statistics`; ``patches`` maps set names to
+            their sizes.
+        sets: Resolved named sets.
     """
 
     job: MeshJob
     geometry: TriSurface
     mesh: VoxelMesh
     statistics: dict[str, Any]
+    sets: list[NamedSet]
 
 
 def load_geometry(spec: InputSpec) -> TriSurface:
@@ -177,11 +181,21 @@ def run(
     fraction = fraction_3d(local, geometry.triangles, x, y, z, k=job.voxelize.samples_per_axis)
     report(0.8, "classifying cells")
     mesh = classify(job, grid, frame, fraction)
+    report(0.85, "resolving named sets")
+    sets = resolve_sets(
+        job.sets,
+        mesh,
+        local[geometry.triangles],
+        geometry.face_tag,
+        geometry.tag_names,
+        job.output.auto_patches,
+    )
     report(0.9, "collecting statistics")
     reference = geometry.exact_volume or geometry.volume()
     statistics = mesh_statistics(mesh, reference)
+    statistics["patches"] = {s.name: len(s.ids) for s in sets}
     report(1.0, "done")
-    return MeshResult(job, geometry, mesh, statistics)
+    return MeshResult(job, geometry, mesh, statistics, sets)
 
 
 def export(result: MeshResult, path: str | None = None) -> str:
@@ -201,5 +215,5 @@ def export(result: MeshResult, path: str | None = None) -> str:
     target = path or output.cgns
     if not target:
         raise ValueError("no output file: set output.cgns or pass a path")
-    write_cgns(target, result.mesh, output.layout, output.ghost_layers)
+    write_cgns(target, result.mesh, output.layout, output.ghost_layers, result.sets)
     return target

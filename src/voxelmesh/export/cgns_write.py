@@ -8,6 +8,7 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +17,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from voxelmesh.export.cgns_nodes import add, mark
-from voxelmesh.mesh.topology import boundary_faces
+from voxelmesh.mesh.topology import BoundaryFaces, boundary_faces, face_edges
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
+from voxelmesh.sets.named_set import NamedSet
 
 _AXES = "IJK"
 _QUAD_4, _HEXA_8, _BAR_2 = 7, 17, 3
@@ -67,7 +69,98 @@ def _grid_data(zone: h5py.Group, mesh: VoxelMesh, ghost_layers: int) -> None:
     add(node, "GhostLayers", "DataArray_t", np.array([ghost_layers], np.int32))
 
 
-def _structured_zone(base: h5py.Group, mesh: VoxelMesh, ghost_layers: int) -> None:
+def _boundary_condition(
+    parent: h5py.Group,
+    name: str,
+    family: str,
+    location: str,
+    points: NDArray[np.int64],
+) -> None:
+    node = add(parent, name, "BC_t", "FamilySpecified")
+    add(node, "FamilyName", "FamilyName_t", family)
+    add(node, "GridLocation", "GridLocation_t", location)
+    add(node, "PointList", "IndexArray_t", points.astype(np.int32))
+
+
+def _subregion(zone: h5py.Group, name: str, ends: NDArray[np.int64]) -> None:
+    """Edge set as consecutive 1-based node pairs ``(2 n, IndexDim)``."""
+    node = add(zone, name, "ZoneSubRegion_t", np.array([1], np.int32))
+    add(node, "FamilyName", "FamilyName_t", name)
+    add(node, "GridLocation", "GridLocation_t", "Vertex")
+    add(node, "PointList", "IndexArray_t", ends.astype(np.int32))
+
+
+def _edge_nodes(
+    faces: BoundaryFaces, shape: tuple[int, ...], ids: NDArray[np.int64]
+) -> NDArray[np.int64]:
+    edges, _ = face_edges(faces, shape)
+    return edges.node_indices()[ids].reshape(-1, 3)
+
+
+def _node_ijk(ids: NDArray[np.int64], shape: tuple[int, ...], layers: int) -> NDArray[np.int64]:
+    """Node indices of linear ids of the unpadded grid, shifted into the padded one."""
+    inner = tuple(n + 1 - 2 * layers for n in shape)
+    return np.stack(np.unravel_index(ids, inner), axis=1) + layers
+
+
+def _structured_sets(
+    zone: h5py.Group, mesh: VoxelMesh, sets: Sequence[NamedSet], layers: int
+) -> None:
+    if not sets:
+        return
+    faces = boundary_faces(mesh.cell_mask)
+    boundary = add(zone, "ZoneBC", "ZoneBC_t")
+    for item in sets:
+        if item.kind == "node":
+            points = _node_ijk(item.ids, mesh.grid.shape, layers) + 1
+            if len(points):
+                _boundary_condition(boundary, item.name, item.name, "Vertex", points)
+        elif item.kind == "edge":
+            if len(item.ids):
+                _subregion(zone, item.name, _edge_nodes(faces, mesh.grid.shape, item.ids) + 1)
+        else:
+            directions = np.unique(faces.axis[item.ids])
+            for axis in directions:
+                rows = item.ids[faces.axis[item.ids] == axis]
+                name = item.name
+                if len(directions) > 1:
+                    name = f"{name}_{_AXES[axis]}Face"
+                location = f"{_AXES[axis]}FaceCenter"
+                _boundary_condition(boundary, name, item.name, location, faces.index[rows] + 1)
+
+
+def _unstructured_sets(
+    zone: h5py.Group,
+    mesh: VoxelMesh,
+    sets: Sequence[NamedSet],
+    layers: int,
+    node_ids: NDArray[np.int64],
+) -> None:
+    if not sets:
+        return
+    faces = boundary_faces(mesh.cell_mask)
+    boundary = add(zone, "ZoneBC", "ZoneBC_t")
+    face_location = "FaceCenter" if mesh.dimension == 3 else "EdgeCenter"
+    for item in sets:
+        if not len(item.ids):
+            continue
+        if item.kind == "face":
+            # Boundary elements are numbered after the cells.
+            points = mesh.n_cells + 1 + item.ids
+            location = face_location
+        elif item.kind == "node":
+            points = node_ids[tuple(_node_ijk(item.ids, mesh.grid.shape, layers).T)]
+            location = "Vertex"
+        else:
+            ijk = _edge_nodes(faces, mesh.grid.shape, item.ids)
+            _subregion(zone, item.name, node_ids[tuple(ijk.T)].reshape(-1, 1))
+            continue
+        _boundary_condition(boundary, item.name, item.name, location, points.reshape(-1, 1))
+
+
+def _structured_zone(
+    base: h5py.Group, mesh: VoxelMesh, ghost_layers: int, sets: Sequence[NamedSet]
+) -> None:
     dim = mesh.dimension
     shape = tuple(n + 1 for n in mesh.grid.shape)
     size = np.array([shape, mesh.grid.shape, [0] * dim], np.int32)
@@ -80,9 +173,12 @@ def _structured_zone(base: h5py.Group, mesh: VoxelMesh, ghost_layers: int) -> No
     node_mask = mesh.node_mask().astype(np.int32)
     _solution(zone, "NodeData", "Vertex", {"NodeMask": node_mask.T})
     _grid_data(zone, mesh, ghost_layers)
+    _structured_sets(zone, mesh, sets, ghost_layers)
 
 
-def _unstructured_zone(base: h5py.Group, mesh: VoxelMesh, ghost_layers: int) -> None:
+def _unstructured_zone(
+    base: h5py.Group, mesh: VoxelMesh, ghost_layers: int, sets: Sequence[NamedSet]
+) -> None:
     dim = mesh.dimension
     points, connectivity, cells = mesh.unstructured()
     n_nodes, n_cells = len(points), len(connectivity)
@@ -110,6 +206,7 @@ def _unstructured_zone(base: h5py.Group, mesh: VoxelMesh, ghost_layers: int) -> 
     index = tuple(cells.T)
     _solution(zone, "CellData", "CellCenter", {k: v[index] for k, v in _cell_fields(mesh).items()})
     _grid_data(zone, mesh, ghost_layers)
+    _unstructured_sets(zone, mesh, sets, ghost_layers, ids)
 
 
 def write_cgns(
@@ -117,6 +214,7 @@ def write_cgns(
     mesh: VoxelMesh,
     layout: str = "structured",
     ghost_layers: int = 0,
+    sets: Sequence[NamedSet] = (),
 ) -> None:
     """Write a voxel mesh to a CGNS/HDF5 file.
 
@@ -128,6 +226,8 @@ def write_cgns(
         mesh: Mesh to write.
         layout: ``"structured"``, ``"unstructured"`` or ``"both"``.
         ghost_layers: Layers of void cells added around the box.
+        sets: Named sets of this mesh, written as families, ``ZoneBC`` entries and, for
+            edge sets, ``ZoneSubRegion`` nodes.
 
     Raises:
         ValueError: For an unknown layout or a negative layer count.
@@ -151,7 +251,9 @@ def write_cgns(
         units = [b"Kilogram", b"Meter", b"Second", b"Kelvin", b"Degree"]
         table = np.frombuffer(b"".join(u.ljust(32) for u in units), np.int8).reshape(5, 32)
         add(base, "DimensionalUnits", "DimensionalUnits_t", table)
+        for item in sets:
+            add(base, item.name, "Family_t")
         if layout in ("structured", "both"):
-            _structured_zone(base, mesh, ghost_layers)
+            _structured_zone(base, mesh, ghost_layers, sets)
         if layout in ("unstructured", "both"):
-            _unstructured_zone(base, mesh, ghost_layers)
+            _unstructured_zone(base, mesh, ghost_layers, sets)
