@@ -1,22 +1,35 @@
 # Voxel Meshes: Implementation Plan
 
-Status: draft, 2026-12-19. Python first; performance-critical kernels designed for a later C++ port.
+Status: draft, revised 2026-12-19 (decisions resolved, see §9). Python first; performance-critical
+kernels designed for a later C++ port. This file is the single plan of record.
 
 ## 1. Goal
 
-Generate axis-aligned (in a user-chosen frame) voxel meshes of arbitrary 2D and 3D geometry:
+Generate voxel meshes of arbitrary 2D and 3D geometry, axis-aligned in a user-chosen frame:
 
-- **Inputs:** CAD (STEP, IGES, BREP) and tessellated models (STL, OBJ, 3MF).
-- **Frame:** a reference *line* (2D) or reference *surface plane* (3D) defines the mesh axes; the
-  geometry's extent in that frame defines the grid bounds.
-- **Grid:** per-axis profile: uniform, graded, or a function of the normalized coordinate
-  `s in [0, 1]`. Default: equal cell size in every direction (square/cubic voxels).
-- **Classification:** a cell is kept when its inside fraction exceeds a configurable threshold
-  (default 0.5).
+- **Inputs:**
+  - 3D: CAD (STEP, IGES, BREP) and tessellated models (STL, OBJ, 3MF).
+  - 2D: a planar CAD face (default), or an implicit region `f(x, y) <= 0`.
+- **Frame:** a reference line (2D) or reference surface (3D, a normal plus one in-surface vector)
+  sets only the directions of the voxel axes. The geometry's extent along those axes sets the grid
+  bounds.
+- **Grid:** practical spacing controls per axis:
+  - a global target size;
+  - partition breakpoints the mesh must coincide with;
+  - per-segment uniform, end-spacing or relative size-function distributions;
+  - refinement zones.
+
+  Default: one size in every direction.
+- **Classification:** a cell is kept when its inside fraction `>= threshold` (default 0.5,
+  configurable).
+- **Cleanup:** cells that touch only along an edge or at a corner ("pinches") are filled in to
+  connect.
 - **Named sets:** user-picked face/edge/node sets saved as named boundary patches.
-- **Output:** CGNS (CGNS/HDF5) with mesh, patches, and optional per-cell fields.
+- **Output:** CGNS (CGNS/HDF5) laid out for a finite-difference structural solver: a structured
+  grid with masks, also directly viewable in ParaView.
 - **Web UI:** import, view, define frame and grids, apply, inspect, pick sets, save, see stats.
   It sits on top of the core library, which never depends on it.
+- **Platforms:** Linux, Windows 11 and macOS; Python >= 3.11 (see §8).
 
 ## 2. Architecture
 
@@ -30,12 +43,12 @@ Generate axis-aligned (in a user-chosen frame) voxel meshes of arbitrary 2D and 
 |                                                                           |
 |  io/        geometry/     frame.py    grid/       voxelize/   mesh/       |
 |  readers -> Geometry   -> Frame    -> Grid     -> fractions -> VoxelMesh  |
-|  (CAD,      (TriSurface,  (origin,    (per-axis   (ray-interval (nodes,   |
-|   STL,OBJ,   PolyRegion,   axes)       node        kernel)      cells,    |
-|   3MF)       face tags)                coords)                  boundary) |
-|                                                         |                 |
-|  sets/ (selectors -> NamedSet) ---------------------------+                 |
-|  export/cgns.py (h5py)   stats.py   config.py (YAML)   pipeline.py, cli.py |
+|  (CAD,      (TriSurface,  (axes)      (spacing,   (sparse      (masks,    |
+|   STL,OBJ,   PolyRegion,               break-      ray-         pinch     |
+|   3MF,       implicit)                 points)     interval)    fill)     |
+|   f(x,y))                                                       |         |
+|  sets/ (selectors -> NamedSet) ---------------------------------+         |
+|  export/cgns_*.py (h5py)   stats.py   config.py (YAML)   pipeline.py, cli.py |
 +---------------------------------------------------------------------------+
 ```
 
@@ -43,12 +56,12 @@ Rules:
 
 - The dependency direction is one-way: `voxelmesh_web` -> `voxelmesh`. The core stays usable from
   scripts, the CLI and tests, with no web stack installed.
-- Kernels (`voxelize/`, `mesh/topology.py`) take and return plain NumPy arrays (no Python objects in
-  hot loops), so each can be swapped for a C++ (nanobind/pybind11) implementation later behind the
-  same signature.
-- One config object (`MeshJob`) fully describes a run: input, units, frame, grid profiles,
-  threshold and named-set rules. The UI edits a `MeshJob`; the CLI loads one from YAML.
-  Reproducible by construction.
+- Kernels (`voxelize/`, `mesh/topology.py`, `mesh/pinch.py`) take and return plain NumPy arrays
+  (no Python objects in hot loops), so each can be swapped for a C++ (nanobind/pybind11)
+  implementation later behind the same signature.
+- One config object (`MeshJob`) fully describes a run: input, units, frame, spacing,
+  breakpoints, threshold, cleanup, named-set rules and export layout. The UI edits a `MeshJob`;
+  the CLI loads one from YAML. Reproducible by construction.
 
 ### Package layout
 
@@ -56,35 +69,42 @@ Rules:
 src/voxelmesh/
   __init__.py
   api.py               # stable facade used by CLI and web UI
-  config.py            # dataclasses: MeshJob, FrameSpec, AxisProfile, SetRule; YAML load/validate
+  config.py            # dataclasses: MeshJob, FrameSpec, SpacingSpec, SetRule; YAML load/validate
   units.py             # unit-name -> metre scale
+  expr.py              # safe expression parser (AST whitelist; never eval()), for h(s) and f(x, y)
   geometry/
     model.py           # TriSurface (V,3)/(F,3) + face_tag (F,); PolyRegion (loops) + edge_tag
     validate.py        # watertightness, orientation, degenerate faces
-    section.py         # 2D: planar-geometry extraction, or slice a 3D model by a plane
+    implicit.py        # f(x, y) <= 0 region -> PolyRegion (marching squares + bisection)
+    section.py         # 2D: planar CAD face / planar surface extraction, or slice by a plane
+    features.py        # planar faces / straight edges perpendicular to an axis (auto-snap)
   io/
     cad.py             # STEP/IGES/BREP via gmsh + OpenCASCADE -> tessellation with CAD face tags
     stl.py, obj.py     # tessellated readers (meshio or small native readers)
     threemf.py         # 3MF via zipfile + xml.etree (stdlib); honours build transforms, units
     project.py         # save/load project (job + resolved sets) as YAML
-  frame.py             # Frame: origin, orthonormal axes; to_local / to_global; bounds in frame
+  frame.py             # Frame: orthonormal axes; to_local / to_global; bounds in frame
   grid/
-    profiles.py        # uniform, geometric, two-sided geometric, expression, explicit nodes
-    expr.py            # safe expression parser (AST whitelist; never eval())
-    grid.py            # RectilinearGrid: node coordinates per axis, cell sizes
+    breakpoints.py     # forced node coordinates: bounds, user lines/planes, auto-snap features
+    spacing.py         # per-segment distributions: uniform, end_spacing (Vinokur), size_function
+    refinement.py      # distance-based refinement zones -> per-axis target size
+    grid.py            # RectilinearGrid: node coordinates per axis, cell sizes, optional ghost layers
   voxelize/
+    overlap.py         # triangle/segment vs. cell overlap (SAT), cut-cell detection
     rays.py            # ray/triangle and ray/segment crossings, vectorized
-    fraction.py        # inside fraction per cell (ray-interval integration)
+    fraction.py        # sparse ray-interval inside fraction per cell
   mesh/
-    voxel_mesh.py      # VoxelMesh: compact nodes, HEXA_8 / QUAD_4 cells, fraction field
-    topology.py        # boundary faces/edges, connectivity components, non-manifold report
+    voxel_mesh.py      # VoxelMesh: cell/node masks, fraction field, IJK indexing
+    pinch.py           # detect and fill edge/vertex-only contacts
+    topology.py        # boundary faces/edges, connectivity components
   sets/
     named_set.py       # NamedSet(kind=node|edge|face, ids, source_rule)
     selectors.py       # box, plane side, normal cone, sphere, CAD-face tag, frame-bound faces, ids
   export/
-    cgns.py            # CGNS/HDF5 writer (h5py)
-    cgns_read.py       # minimal reader for round-trip tests
-  stats.py             # counts, volumes, size/aspect statistics
+    cgns_structured.py   # structured zone + masks (default layout)
+    cgns_unstructured.py # HEXA_8 / QUAD_4 zone with explicit connectivity (optional)
+    cgns_read.py         # minimal reader for round-trip tests
+  stats.py             # counts, volumes, size/aspect/grading statistics
   pipeline.py          # run(job) -> MeshResult
   cli.py               # `voxelmesh run job.yaml -o out.cgns`
 src/voxelmesh_web/
@@ -96,11 +116,11 @@ src/voxelmesh_web/
 
 ## 3. Core algorithms
 
-### 3.1 Geometry import (everything becomes a tagged tessellation)
+### 3.1 Geometry import (everything becomes a tagged tessellation or polygon region)
 
 | Format | Reader | Notes |
 |---|---|---|
-| STEP, IGES, BREP | `gmsh` (OpenCASCADE kernel, in env) | Import, heal, surface-mesh with a chord-tolerance; keep the CAD face id per triangle (`face_tag`) to drive automatic patches. Set `Geometry.OCCTargetUnit = "M"`. Also read the exact CAD volume for error reporting. |
+| STEP, IGES, BREP | `gmsh` (OpenCASCADE kernel, in env) | Import, heal, surface-mesh with a chord-tolerance; keep the CAD face id per triangle (`face_tag`) to drive automatic patches. Set `Geometry.OCCTargetUnit = "M"`. Also read the exact CAD volume (area in 2D) for error reporting. |
 | STL (ascii/binary) | native NumPy reader (or `meshio`) | No units in file: `units` from config (default `mm`). Merge duplicate vertices. |
 | OBJ | `meshio` / native | Groups (`g`/`o`) become `face_tag`. |
 | 3MF | stdlib `zipfile` + `xml.etree` | Multiple objects, build-item transforms, the `unit` attribute. No new dependency. |
@@ -108,84 +128,157 @@ src/voxelmesh_web/
 Everything is converted to metres at import. `geometry/validate.py` checks for closed, consistently
 oriented, non-degenerate surfaces and reports problems. Parity ray-casting assumes a watertight
 surface. For leaky meshes a generalized winding-number fallback (slower, robust to small holes) is
-planned for M8.
+planned for M9.
 
-**2D models.** A 2D model is a planar region bounded by closed loops (`PolyRegion`). Sources:
-(a) a planar CAD face or planar curve loops (STEP/IGES), (b) a planar triangulated surface (its
-boundary loops are extracted), or (c) a 3D model sliced by a user plane. See Open Question Q1.
+**2D models** are planar regions bounded by closed loops (`PolyRegion`, with an edge tag per
+boundary segment):
 
-### 3.2 Reference frame
+1. **Planar CAD face (default).** A STEP/IGES/BREP file holding a planar face, or one face picked by
+   id from a 3D CAD model. The face boundary is discretized with a chord tolerance, and its CAD
+   edge ids become edge tags.
+2. **Implicit region `f(x, y) <= 0`** inside a user-given window `[xmin, xmax] x [ymin, ymax]`
+   (in the 2D frame, metres).
+   - `f` is parsed by `expr.py` with variables `x, y`.
+   - The contour `f = 0` is found by marching squares on a sampling grid finer than the voxel
+     grid, and its points are refined by bisection.
+   - The result is a `PolyRegion` that runs through the same 2D pipeline.
+   - Example: `x**2/0.04 + y**2/0.01 - 1` is an ellipse.
+3. Secondary: a planar triangulated surface (boundary loops extracted), or a 3D model sliced by a
+   plane.
 
-- **3D:** reference plane = origin `o`, normal `n`, in-plane direction `d1`. Axes:
-  `e1 = normalize(d1 - (d1.n) n)`, `e3 = n`, `e2 = e3 x e1` (right-handed). Presets: XY/YZ/ZX
-  planes, and "pick a planar CAD face" (the face's plane and an edge direction).
-- **2D:** reference line = point `o`, direction `d` in the model plane: `e1 = d`, `e2` = in-plane
-  normal (right-handed with the plane normal).
-- Grid bounds = min/max of the geometry vertices projected to `(e1, e2[, e3])`, plus an optional
-  padding. Everything downstream works in local coordinates. Nodes are mapped back to global for
-  export.
+### 3.2 Reference frame (orientation only)
 
-### 3.3 Grid profiles (per axis)
+The frame only says which directions the voxel axes run in. It does not change how voxels are
+computed.
 
-An axis profile maps the cell index to node positions `x_0 < x_1 < ... < x_N` on `[a, b]`:
+- **3D:** reference surface given by its normal `n` and one in-surface vector `d`:
+  `e3 = n / |n|`, `e1 = normalize(d - (d.e3) e3)`, `e2 = e3 x e1` (right-handed).
+  - Presets: XY/YZ/ZX.
+  - Or "pick a planar CAD face": its normal, plus one of its straight edges as `d`.
+- **2D:** reference line direction `d` in the face plane: `e1 = d`, and `e2` = the in-plane normal
+  (right-handed with the plane normal).
+- Grid bounds are the min/max of the geometry projected to `(e1, e2[, e3])`. They are always grid
+  breakpoints (§3.3). Everything downstream works in local coordinates, and nodes are mapped back
+  to global coordinates for export.
 
-| Profile | Parameters | Node formula |
+### 3.3 Cell size and grid spacing
+
+This follows the spacing controls of practical structured/voxel meshers (Pointwise, ICEM, gmsh
+size fields). It does not use a raw node-mapping function.
+
+**1. Global target size `h`.** Applies to all axes unless an axis overrides it. If nothing is
+given, `h` comes from `n` cells along the longest axis, so cells are (near) square or cubic.
+
+**2. Partition breakpoints: the mesh coincides with them.** On each axis, the breakpoints are
+forced node coordinates:
+
+- The geometry's min/max extents (always).
+- User partition lines (2D) or planes (3D), each perpendicular to one frame axis, given by axis
+  and coordinate, or picked in the UI.
+- `auto_snap: true` also adds planar CAD faces and straight CAD edges perpendicular to an axis
+  (`geometry/features.py`). Steps, shoulders and flanges then line up exactly with cell faces.
+- Breakpoints closer than `h_min_gap` are merged, with a warning.
+- Limitation: a non-aligned or curved surface cannot coincide with a rectilinear grid. It is
+  always resolved as a staircase, refined by spacing controls if needed.
+
+Breakpoints split an axis into segments. Each segment is fitted exactly: `n = ceil(L / h)`, and the
+actual size satisfies `h_actual <= h`. The grid therefore matches the bounds and every breakpoint
+exactly, and the box is never padded.
+
+**3. Per-segment distribution** (default `uniform`):
+
+| Type | Parameters | Meaning |
 |---|---|---|
-| `uniform` | `n` or `h` | `x_i = a + (b - a) i / N` |
-| `geometric` | `n`, `ratio` (last/first cell size) | sizes `h_k = h_0 r^k`, scaled to `L` |
-| `two_sided` | `n`, `ratio`, `center` | geometric refinement toward both ends (or the centre) |
-| `expression` | `n`, `f(s)` | `x_i = a + (b - a) f(i / N)`; `f` monotone, `f(0) = 0`, `f(1) = 1` (checked) |
-| `explicit` | list of `s` values | user-given normalized node positions |
+| `uniform` | `h` or `n` | equal cells |
+| `end_spacing` | `start`, `end` (first/last cell size, m); optional `growth_max` (default 1.2), `h_max` | Vinokur/tanh two-sided stretching; `n` chosen as the smallest count satisfying `growth_max` and `h_max` |
+| `size_function` | `h(s)` relative shape, plus `n` or a reference size `h_ref` | `s in [0, 1]` is normalized within the segment; node positions equidistribute `1/h(s)`, so each cell's size follows `h(s)`; e.g. `"1 + 4*(s - 0.5)**2"` is fine in the middle and coarse at the ends |
 
-- `s` is the normalized coordinate along the axis, as specified.
-- Expressions such as `"0.5*(1 - cos(pi*s))"` or `"tanh(3*s)/tanh(3)"` are parsed with
-  `ast` and a whitelist (`+ - * / **`, numbers, `s`, `pi`, `e`, `sin cos tan exp log sqrt tanh
-  sinh cosh abs`). No `eval`. This matters because the web UI accepts these strings.
-- **Default (nothing specified):** one global size `h` (from `n` along the longest axis, or given
-  directly) used on every axis, so voxels are square/cubic. `N_i = ceil(L_i / h)`, and the bounds
-  are padded symmetrically to `N_i h` so every cell is exactly `h`.
-- **Inheritance:** an axis without its own profile copies the first defined axis's profile
-  type, scaled to its own length, so "all directions the same unless stated" holds.
+- Expressions are parsed with `ast` and a whitelist (`+ - * / **`, numbers, the variables `s` /
+  `x` / `y`, `pi`, `e`, and `sin cos tan exp log sqrt tanh sinh cosh abs min max`). No `eval`.
+  This matters because the web UI accepts these strings.
+- `h(s)` is checked to be finite and `> 0` on `[0, 1]`.
+- Neighbouring segments are blended. When the sizes on either side of a breakpoint differ by more
+  than `growth_max`, the adjacent segment's end spacing is adjusted, with a warning in strict mode.
 
-### 3.4 Inside fraction: ray-interval integration
+**4. Refinement zones (optional).** `h_min` applies within distance `d_min` of an entity (box,
+plane, CAD face) and blends linearly to the global `h` at `d_max` (the gmsh "Distance +
+Threshold" style). Because the grid is rectilinear, each zone is projected onto the axes. It then
+becomes per-axis `end_spacing` segments, adding its own breakpoints at the zone edges.
 
-For each cell we need `phi = |cell ∩ solid| / |cell|`. Method (3D; 2D is the same one dimension
-lower):
+**5. Inheritance:** an axis without its own settings uses the global `h`, its own breakpoints, and
+uniform segments. This keeps "all directions the same unless stated".
 
-1. Choose the sweep axis `e1`. In each cell's `(e2, e3)` cross-section, place `k x k` sample
-   rays parallel to `e1` (midpoint rule; `k` = `samples_per_axis`, default 4).
-2. For each ray, intersect it with all triangles (vectorized, with a triangle bounding-box
-   prefilter per ray row), sort the crossing coordinates, and pair them into inside intervals
-   (parity).
-3. Clip those intervals against the cell edges `x_i` along `e1`. The inside length per cell is
-   *exact* along `e1`: no sampling error in that direction.
-4. `phi(cell)` = mean over its `k^2` rays of (inside length / cell length).
+### 3.4 Inside fraction: sparse ray-interval integration (native 3D)
+
+For each cell we need `phi = |cell ∩ solid| / |cell|`. Only cells the surface cuts need real work.
+Every other cell is fully inside or fully outside. The method is 3D; 2D is the same with
+segments instead of triangles.
+
+1. **Cut-cell detection.**
+   - Bin each triangle into the cells its bounding box covers.
+   - Confirm each candidate with an exact triangle-box overlap test (separating axis theorem).
+   - The result is a sparse set of cut cells, roughly O(surface area / h^2).
+2. **Uncut cells: one ray per column.**
+   - For each `(j, k)` cell column, cast one ray along `e1` through the column centre.
+   - Intersect it with the triangles binned to that column. Sort and pair the crossings into
+     inside intervals (parity).
+   - Each uncut cell in the column gets `phi = 1` if its centre lies in an inside interval, else 0.
+3. **Cut cells only: k x k sub-rays.**
+   - Cast `k x k` sub-rays (midpoint rule, `k = samples_per_axis`, default 4) through the cell's
+     `(e2, e3)` cross-section.
+   - The inside length along each ray is clipped to the cell's `e1` extent, which is exact along
+     `e1`.
+   - `phi` = the mean of (inside length / cell length) over the sub-rays. The error is O(1/k^2).
+4. **2D:**
+   - Uncut cells use the same column rays against the boundary segments.
+   - Cut cells use exact rectangle-polygon clipping, which is exact because a rectangle is
+     convex.
 
 Properties:
 
-- Error is `O(1/k^2)` and only in boundary cells. Cells fully inside or outside get exactly 1 or 0.
-- Cost is about `rays x crossings`, not `cells x triangles`. The work is independent per ray row,
-  so it chunks well (memory) and parallelizes (later in C++/OpenMP).
-- 2D: rays along `e1` sampled in `e2`, crossing segments of the boundary loops. Exact polygon
-  clipping is an optional upgrade, because a rectangle is convex and the area is then exact.
-- Robustness: rays are offset by a tiny deterministic jitter (seeded) to avoid passing exactly
-  through vertices or edges. Coincident crossings are deduplicated.
+- **Cost:** about `columns x crossings + cut cells x k^2`. Interior and exterior cells cost nothing
+  beyond the column ray.
+- **Scaling:** work is independent per column and per cut cell, so it chunks (memory) and
+  parallelizes (later in C++/OpenMP).
+- **Robustness:** rays are offset by a tiny deterministic jitter (seeded) so they never pass
+  exactly through vertices or edges. Coincident crossings are deduplicated.
 
-**Validation:** sphere, cylinder, torus, and a box rotated against the frame, with analytic cell
-fractions, volume convergence as `h -> 0` and `k -> inf`, and frame invariance (the same total
-volume for any frame orientation, within tolerance).
+**Validation:**
 
-### 3.5 Classification and mesh assembly
+- Analytic fractions: sphere, cylinder, torus, and a box rotated against the frame.
+- Volume convergence as `h -> 0` and `k -> inf`.
+- Frame invariance: the same total volume for any frame orientation, within tolerance.
+- The sparse method matches a dense reference (k x k rays in every cell) on small grids.
 
-- `keep = phi > threshold` (default `threshold = 0.5`, set in the config). See Q3 on ties.
-- Optional cleanup flags: remove islands smaller than `min_component_cells`, report (and
-  optionally fix) non-manifold contacts, where cells touch only along an edge or at a vertex.
-- `VoxelMesh` compacts nodes to those used by kept cells.
-  - Connectivity: `HEXA_8` (C, 8) / `QUAD_4` (C, 4), CGNS node ordering.
-  - Fields kept: `phi`, cell `(i, j, k)` index, local and global node coordinates.
-- Boundary extraction: each cell face whose neighbour is not kept (or lies outside the grid) is a
-  boundary face (`QUAD_4` in 3D, `BAR_2` in 2D). Every boundary face stores its owner cell, its
-  outward normal (one of ±e1, ±e2, ±e3) and the nearest CAD face tag.
+### 3.5 Classification, pinch fill and mesh assembly
+
+- **Keep rule:** `keep = phi >= threshold` (default `threshold = 0.5`, set in the config). A cell
+  exactly half inside is kept.
+- **Pinch cells (edge- or vertex-only contacts).**
+  - Example: kept cells A at `(i, j, k)` and B at `(i+1, j+1, k)`, while both cells that would
+    join them by a face, `(i+1, j, k)` and `(i, j+1, k)`, are removed. A and B then share only one
+    edge. The diagonal case `(i+1, j+1, k+1)` shares only a corner.
+  - Why it matters: the solid is "pinched" there. In a structural FD model that is a zero-area
+    joint that can still carry load, giving a non-physical stiffness or singularity.
+  - **Default `pinch: fill`:** add back the missing face-neighbour with the highest `phi`, so A and
+    B share a face.
+  - Iterate until no pinches remain. This terminates, because cells are only added.
+  - Added cells are flagged (`PinchFilled` field) and counted in the stats.
+  - Alternatives: `remove` (drop the weaker cell) or `report` (only list locations).
+- **Islands:** remove components smaller than `min_component_cells` (default 0 = keep all).
+  Connectivity is face-based.
+- **`VoxelMesh`** holds the full grid box with:
+  - `CellMask` (1 kept / 0 void), `VolumeFraction`, `PinchFilled`;
+  - `NodeMask` (node belongs to at least one kept cell);
+  - optional `ghost_layers` of void cells around the box (default 0, the solver adds its own; §3.7).
+
+  The unstructured view (compact nodes, `HEXA_8` (C, 8) / `QUAD_4` (C, 4) in CGNS ordering) is
+  derived from these on demand.
+- **Boundary extraction:** each kept-cell face whose neighbour is void (or outside the grid) is a
+  boundary face. Each boundary face stores:
+  - its `(i, j, k)` and axis direction (I/J/K face);
+  - its outward normal (one of ±e1, ±e2, ±e3);
+  - the nearest CAD face tag.
 
 ### 3.6 Named sets (boundary patches, line sets, node sets)
 
@@ -203,49 +296,74 @@ Sets are stored as **rules**, re-evaluated after every remesh, together with the
 | explicit ids | from interactive picking in the UI |
 | boolean | union / intersection / difference of other sets |
 
-Edge sets are boundary edges shared by two selected faces sets, or lying in a region. Node sets
+Edge sets are boundary edges shared by two selected face sets, or lying in a region. Node sets
 can be derived from any face or edge set, or picked directly. One option auto-creates one patch
 per CAD face (named from STEP face names when present), and an `unassigned` patch collects the
-remaining boundary faces so every boundary face has a BC.
+remaining boundary faces so every boundary face has a BC. Partition breakpoints (§3.3) make
+patches on axis-aligned CAD faces exact.
 
-### 3.7 CGNS export (`export/cgns.py`)
+### 3.7 CGNS export: structured layout for the FD solver
 
-Written directly with `h5py` using the CGNS/HDF5 node layout (`label`, `name`, `type`, `flags`
-attributes, and a ` data` dataset). That adds no dependency; `pyCGNS` is not needed.
+The target solver is a finite-difference structural code. Its central-cell stencil uses
+neighbouring cells: the full 3 x 3 ring in 2D (8 neighbours) and the full 3 x 3 x 3 block in 3D
+(26 neighbours). On a voxel grid the best layout is a **structured zone over the full grid box**:
+
+- Neighbour lookup is pure index arithmetic for any stencil size, with no connectivity search.
+- The solver reads plain arrays.
+- ParaView opens it directly: its CGNS reader loads the zone, and applying Threshold on
+  `CellMask >= 1` shows only the kept cells.
+
+The file is written directly with `h5py` using the CGNS/HDF5 node layout (`label`, `name`, `type`,
+`flags` attributes, and a ` data` dataset). That adds no dependency; `pyCGNS` is not needed.
 
 ```
-CGNSLibraryVersion (R4: 4.x)
+CGNSLibraryVersion (4.x)
 Base (CellDim = 3|2, PhysDim = 3)
   DataClass = Dimensional, DimensionalUnits (Kilogram, Meter, Second, Kelvin, Degree)
-  Family_t per named set (FamilyName used by BCs/subregions)
-  Zone (Unstructured; size = [nNodes, nCells, 0])
-    GridCoordinates: CoordinateX/Y/Z (float64, global frame)
-    Elements "Cells": HEXA_8 | QUAD_4, ElementRange 1..nCells
-    Elements "<patch>": QUAD_4 | BAR_2 boundary elements, continuing the numbering
+  Family_t per named set
+  Zone "voxels" (Structured; size = [[ni, nj, nk], [ni-1, nj-1, nk-1], [0, 0, 0]])
+    GridCoordinates: CoordinateX/Y/Z (ni x nj x nk, float64, global frame)
+    FlowSolution "CellData" (GridLocation = CellCenter):
+      CellMask (int32), VolumeFraction (float64), PinchFilled (int32)
+    FlowSolution "NodeData" (GridLocation = Vertex): NodeMask (int32)
+    UserDefinedData "Grid": AxisE1/E2/E3 (frame vectors), NodesE1/E2/E3 (per-axis local node
+      coordinates), GhostLayers
     ZoneBC
-      BC "<patch>": BCTypeSimple default FamilySpecified, PointRange of that element section,
-                    GridLocation = FaceCenter (EdgeCenter in 2D), FamilyName
-      BC "<nodeset>": PointList of node ids, GridLocation = Vertex
-    ZoneSubRegion_t for 3D edge (line) sets: BAR_2 section + subregion
-    FlowSolution "CellData" (GridLocation = CellCenter): VolumeFraction, CellIndexIJK (optional)
+      BC "<face patch>": PointList of face indices, GridLocation = IFaceCenter | JFaceCenter |
+                         KFaceCenter (one BC per direction when a patch spans several), FamilyName
+      BC "<node set>":   PointList of (i, j, k), GridLocation = Vertex, FamilyName
+    ZoneSubRegion_t "<edge set>": edge index lists (3D line sets)
 ```
 
-- CGNS ids are 1-based; the conversion happens only inside the writer.
-- Validation:
+- **Ghost layers:** the solver adds its own single ghost layer for boundary cells (enough for the
+  3 x 3 x 3 stencil), so the mesher writes none by default (`ghost_layers: 0`). Setting
+  `ghost_layers: n` pads the box with `n` layers of void cells instead. The count is always recorded
+  in `UserDefinedData` so the solver can tell the two cases apart.
+- **Index base:** CGNS indices are 1-based. The conversion happens only inside the writer and
+  reader.
+- **`export.layout`:**
+  - `structured` (default);
+  - `unstructured` (`HEXA_8` / `QUAD_4` zone with explicit `ElementConnectivity`, boundary
+    elements and `ZoneBC` by element range, for tools that need an element list);
+  - `both` (two zones in one file).
+- **Validation:**
   - Round-trip through our reader.
-  - Open with `pyvista.CGNSReader` (in env).
-  - Optionally run `cgnscheck` (the conda-forge `cgns` package, not installed, so ask first).
+  - `pyvista.CGNSReader` (the same VTK reader ParaView uses) loads it, and its mask threshold
+    gives the expected cell count.
+  - `cgnscheck` (from the conda-forge `cgns` package) reports no errors. These tests carry the
+    `cgns` marker and skip when the tool is absent.
 
 ### 3.8 Statistics (`stats.py`)
 
 Reported in the CLI, the UI and the project file:
 
-- Counts: cells, nodes, and boundary faces (also per patch).
-- Grid size per axis, and the number of active vs. total cells.
-- Volume: kept volume vs. geometry volume (exact CAD volume or mesh volume) and the error in %.
-- Cell size min/max per axis, maximum aspect ratio, and maximum neighbour size ratio for graded
-  grids.
-- Topology: connected components and non-manifold contacts.
+- Counts: kept cells, active nodes, and boundary faces (also per patch), plus the number of
+  pinch-filled cells.
+- Grid size per axis, and active vs. total cells.
+- Volume (area in 2D): kept volume vs. geometry volume (exact CAD volume or mesh volume) and the
+  error in %.
+- Cell size min/max per axis, maximum aspect ratio, and maximum neighbour size ratio (grading).
+- Topology: connected components (face-based).
 
 ## 4. Configuration file (YAML)
 
@@ -254,28 +372,39 @@ input:
   path: data/samples/bracket.step
   units: mm                 # used for STL/OBJ (no units in file); CAD/3MF carry their own
   dimension: 3              # 2 or 3
+  # 2D alternatives:
+  # cad_face: 7             # pick one planar face from a CAD file (default 2D source)
+  # implicit: { f: "x**2/0.04 + y**2/0.01 - 1", window: [-0.25, 0.25, -0.15, 0.15] }
 frame:
-  type: plane               # plane (3D) | line (2D)
-  origin: [0, 0, 0]
-  normal: [0, 0, 1]
-  direction: [1, 0, 0]      # in-plane e1
-  padding: 0.0
+  type: surface             # surface (3D) | line (2D)
+  normal: [0, 0, 1]         # e3
+  direction: [1, 0, 0]      # in-surface vector -> e1
 grid:
-  default: { profile: uniform, h: 0.5e-3 }   # all axes unless overridden
+  h: 0.5e-3                 # global target size (m), all axes unless overridden
+  auto_snap: true           # add axis-perpendicular planar CAD faces as breakpoints
+  breakpoints:
+    e3: [0.002, 0.010]      # local coordinates (m) the mesh must coincide with
   axes:
-    e3: { profile: geometric, n: 40, ratio: 4.0 }
-    # e1: { profile: expression, n: 64, f: "0.5*(1-cos(pi*s))" }
+    e3:
+      segments:             # one entry per segment between breakpoints; omitted = uniform
+        - { type: end_spacing, start: 0.1e-3, end: 0.5e-3, growth_max: 1.2 }
+        - { type: uniform }
+        - { type: size_function, h: "1 + 4*(s - 0.5)**2", h_ref: 0.5e-3 }
+  refinement:
+    - { near: { cad_faces: [12] }, h_min: 0.1e-3, d_min: 0.5e-3, d_max: 3e-3 }
 voxelize:
-  threshold: 0.5            # keep cell when inside fraction > threshold
+  threshold: 0.5            # keep cell when inside fraction >= threshold
   samples_per_axis: 4
+  pinch: fill               # fill | remove | report
   min_component_cells: 0
 sets:
   - { name: bottom, kind: face, select: { normal: [0, 0, -1], angle_deg: 10 } }
-  - { name: inlet,  kind: face, select: { cad_faces: [12, 13] } }
+  - { name: load,   kind: face, select: { cad_faces: [12, 13] } }
   - { name: probe,  kind: node, select: { sphere: { center: [0.01, 0, 0], radius: 2e-3 } } }
 output:
   cgns: results/bracket.cgns
-  fields: [VolumeFraction]
+  layout: structured        # structured | unstructured | both
+  ghost_layers: 0          # the solver adds its own ghost layer; set >0 to pad in the file
 ```
 
 ## 5. Web UI (`voxelmesh_web`)
@@ -288,62 +417,106 @@ the core.
 Panels (left drawer, 3D view right):
 
 1. **Import:** upload or choose a file, set units and 2D/3D, show the model with CAD face colours,
-   bounds, triangle count and a watertightness badge.
-2. **Frame:** XY/YZ/ZX presets, numeric origin/normal/direction, or "pick a planar face" /
-   "pick two points" (2D line). The frame triad and the grid bounding box are drawn live.
-3. **Grid:** an "Same for all axes" toggle (on by default) with one profile editor. When off, there
-   is one editor per axis (uniform, geometric, two-sided, expression, explicit). A 1D preview plots
-   node spacing, and cell counts are estimated before meshing (warning above a cell budget).
-4. **Apply:** threshold and samples; runs in a background thread with a progress bar.
+   bounds, triangle count and a watertightness badge. For 2D, pick a planar CAD face, or enter
+   `f(x, y)` and a window (the contour is previewed live).
+2. **Frame:** XY/YZ/ZX presets, numeric normal and in-surface vector, or "pick a planar face" /
+   "pick an edge" for the direction. The frame triad and the grid bounding box are drawn live.
+3. **Grid:**
+   - Global `h` and an "auto-snap to CAD faces" toggle.
+   - Partition lines/planes: add numerically, or pick a face to snap. Drawn as translucent planes.
+   - Per-axis segment editor (uniform, end spacing, size function).
+   - Refinement zones.
+   - A 1D preview plots cell size along each axis, and cell counts are estimated before meshing
+     (warning above a cell budget).
+4. **Apply:** threshold, samples and pinch mode; runs in a background thread with a progress bar.
 5. **Result:**
-   - Voxel view with fraction colouring, a clip plane, and an optional geometry overlay.
-   - Statistics card: cells, nodes, boundary faces, volume error.
+   - Voxel view with fraction colouring, highlighted pinch-filled cells, a clip plane and an
+     optional geometry overlay.
+   - Statistics card: cells, nodes, boundary faces, filled pinches, volume error, grading.
 6. **Sets:** create a set from a rule form or from interactive cell/face/point picking (single and
    rubber-band). Sets are listed with colour, count, rename and delete.
-7. **Save:** CGNS download or save to disk, plus the project YAML (job + sets).
+7. **Save:** CGNS (layout selectable; ghost layers optional) download or save to disk, plus the project
+   YAML (job + sets).
 
 ## 6. Milestones
 
-Each milestone ends with the full gate green and tests for its new behaviour.
+Each milestone ends with the full gate green on all three OSes (CI) and tests for its new
+behaviour.
 
 | # | Deliverable | Key tests |
 |---|---|---|
-| M0 | Repo setup: AGENTS.md, README, .gitignore, pyproject, package skeleton | gate runs |
-| M1 | `config`, `units`, `frame`, `grid/profiles`, safe `expr` | profile monotonicity and end points, ratio math, expression whitelist rejects `__import__`, frame orthonormality |
+| M0 | Repo setup: AGENTS.md, README, .gitignore, pyproject, package skeleton (done) | gate runs |
+| M0b | Python 3.11 + cross-OS setup (§8), `.gitattributes`, CI workflow, `cgns` in `env_api` | gate on 3.11/3.13 x 3 OSes; `cgnscheck` runs |
+| M1 | `config`, `units`, `frame`, safe `expr`, `grid/` (breakpoints, spacing, refinement) | frame orthonormality; breakpoints hit exactly; `h_actual <= h`; Vinokur end spacings and growth cap; size-function equidistribution; whitelist rejects `__import__` |
 | M2 | STL/OBJ/3MF readers, `TriSurface`, validation | round-trip on generated cube/sphere; 3MF transforms and units |
-| M3 | 3D ray-interval voxelization, `VoxelMesh`, boundary extraction, stats | analytic box/sphere fractions, volume convergence, frame invariance, boundary face count of a box |
-| M4 | CGNS writer + reader; CLI `voxelmesh run` | round-trip equality, `pyvista.CGNSReader` loads it, 1-based ids |
-| M5 | Named sets: selectors, rules, project file; BCs in CGNS | each selector on a box; every boundary face covered; rule re-evaluation after remesh |
-| M6 | 2D pipeline: `PolyRegion`, slicing, QUAD_4/BAR_2, 2D CGNS | analytic disc/annulus area, 2D BCs |
-| M7 | CAD import (STEP/IGES via gmsh/OCC) with face tags, auto patches | tiny generated STEP (box, cylinder) volume vs. OCC mass |
+| M3 | Sparse ray-interval voxelization, `VoxelMesh`, `>=` keep rule, pinch fill, boundary extraction, stats | analytic box/sphere fractions; sparse == dense reference; convergence; frame invariance; half-inside cell kept; checkerboard pinches filled and none remain |
+| M4 | Structured CGNS writer + reader (unstructured layout optional), optional ghost layers; CLI `voxelmesh run` | round-trip equality; `pyvista.CGNSReader` loads it and the mask threshold gives the kept count; `cgnscheck` clean; 1-based indices |
+| M5 | Named sets: selectors, rules, project file; structured BCs in CGNS | each selector on a box; every boundary face covered; rule re-evaluation after remesh |
+| M6 | 2D pipeline: CAD face, implicit `f(x, y)`, `PolyRegion`, exact clipping, 2D CGNS | analytic disc/ellipse/annulus area; implicit contour accuracy; 2D BCs |
+| M7 | CAD import (STEP/IGES via gmsh/OCC) with face tags, auto-snap features, auto patches | tiny generated STEP (box, stepped block, cylinder): volume vs. OCC mass, steps coincide with breakpoints |
 | M8 | Web UI (trame) on top of `api` | headless smoke test of state -> job mapping, no browser |
-| M9 | Performance: chunking, cell budget, profiling, winding-number fallback; C++ kernel interface spec | benchmarks/ baseline numbers recorded |
+| M9 | Performance: chunking, cell budget, profiling, winding-number fallback; C++ kernel interface spec | `benchmarks/` baseline numbers recorded |
 
 ## 7. Performance and the C++ path
 
-- Memory: a 500^3 grid has 1.25e8 cells. Store `phi` as float32 only for the classification
-  buffer, keep coordinates in float64, and process ray rows in slabs. The UI enforces a cell budget
-  (default 2e7) with a warning.
-- Profile first (`cProfile`, `line_profiler`), record results in `benchmarks/`.
-- Port candidates, in order: ray/triangle crossing + interval clipping kernel, boundary
-  extraction, node compaction. Interface: `fraction_3d(V, F, x, y, z, k) -> phi (nx, ny, nz)`. The
-  Python version stays as the reference implementation for tests.
+- Memory: a 500^3 grid has 1.25e8 cells. Masks are int8/int32, the fraction buffer is float32
+  before classification, coordinates stay float64, and columns are processed in slabs. The UI
+  enforces a cell budget (default 2e7) with a warning.
+- Profile first (`cProfile`, `line_profiler`), and record results in `benchmarks/`.
+- Port candidates, in order:
+  1. cut-cell detection + column ray / sub-ray kernel;
+  2. pinch fill and boundary extraction.
 
-## 8. Open questions (defaults chosen; confirm or override)
+  Interface: `fraction_3d(V, F, x_nodes, y_nodes, z_nodes, k) -> phi (nx, ny, nz)`. The Python
+  version stays as the reference implementation for tests.
 
-- **Q1. What is a "2D model"?**
-  - Default: a planar region from a planar CAD face, a planar triangulated surface, or a slice of
-    a 3D model by a plane.
-  - DXF/SVG sketches are not planned unless needed.
-- **Q2. Grid in 3D.** The request mentions "two directions". Default: 3D uses three axes (two
-  in-plane from the reference plane, one along its normal), each with a profile. 2D uses two.
-- **Q3. Threshold tie.** Default `keep if phi > threshold` (strictly more than 50 %). A cell cut
-  exactly in half by a face through its centre is then dropped. Use `>=` instead?
-- **Q4. Expression meaning.** Default: `f(s)` maps the normalized index to the normalized node
-  position. An alternative is a cell-size density `h(s)`; both can be offered.
-- **Q5. CGNS node sets** are written as `BC_t` with `GridLocation = Vertex` (widely read). Some
-  solvers prefer `ZoneSubRegion_t`. Which solver(s) will read these files?
-- **Q6. Non-manifold voxel contacts** (cells touching only along an edge): keep (default, report
-  only) or auto-fix by adding or removing cells?
-- **Q7. Validation tool:** OK to add the conda-forge `cgns` package (for `cgnscheck`) to `env_api`
-  later?
+## 8. Platforms and Python
+
+- **Supported:** Linux, Windows 11 and macOS; Python >= 3.11.
+- **Python syntax:** target 3.11.
+  - Avoid 3.12-only features: PEP 695 `type` aliases and generic class syntax, PEP 701 nested
+    f-string quotes, `typing.override`, `itertools.batched`.
+  - Settings: ruff `target-version = "py311"`, mypy `python_version = "3.11"`, and
+    `requires-python = ">=3.11"`.
+- **Portable code rules:**
+  - Use `pathlib` everywhere, with no shell calls and no hard-coded path separators.
+  - Open text files with `encoding="utf-8"`, and STL/3MF in binary mode.
+  - Create temp files with `tempfile` or pytest's `tmp_path`.
+  - Call `gmsh.initialize(interruptible=False)`, because the web UI meshes in a worker thread
+    where gmsh's signal handler would fail.
+- **Line endings:** `.gitattributes` with `* text=auto eol=lf`, and `*.stl *.3mf *.cgns *.h5`
+  marked binary.
+- **CI** (`.github/workflows/ci.yml`):
+  - Matrix: {ubuntu-latest, windows-latest, macos-latest} x {3.11, 3.13}.
+  - conda-forge via `conda-incubator/setup-miniconda` (miniforge), so gmsh, h5py and cgns come
+    from the same channel on every OS.
+  - Runs the full gate. The `cad` / `web` / `cgns` markers skip cleanly when a package is missing.
+- **Local development:** in `env_api` (Python 3.12, miniforge3). CI covers 3.11. The conda-forge
+  `cgns` package (4.5.x, provides `cgnscheck`) is added to `env_api`:
+  1. `conda install -n env_api -c conda-forge cgns --dry-run`. Abort if it would change h5py,
+     hdf5, vtk, gmsh or python.
+  2. Install it.
+  3. Verify that `cgnscheck` runs.
+- **Repo files to update in M0b:**
+  - `pyproject.toml`: Python 3.11 and OS classifiers.
+  - `AGENTS.md`: Python >= 3.11, the no-3.12-syntax rule, keep rule `>=`, portability rules, the
+    structured CGNS convention, and `cgns` in the dependency list.
+  - `README.md`: Python 3.11+, supported OSes, `cgns` in the fresh-environment command.
+  - New files: `.gitattributes`, `.github/workflows/ci.yml`.
+
+## 9. Decisions (resolved 2026-12-19)
+
+| Topic | Decision |
+|---|---|
+| 2D model | Planar CAD face by default; also implicit `f(x, y) <= 0` within a window (§3.1) |
+| Frame | Reference surface = normal + one in-surface vector (3D); line direction (2D). Orientation only (§3.2) |
+| 3D voxelization | Native 3D sparse ray-interval method (§3.4) |
+| Keep rule | `phi >= threshold`, default 0.5; exactly half inside is kept (§3.5) |
+| Cell size | Global `h`, partition breakpoints the mesh coincides with, per-segment uniform / end spacing / relative size function `h(s)`, refinement zones (§3.3) |
+| Solver / CGNS | FD structural solver with a full-neighbourhood stencil (8 neighbours in 2D, 26 in 3D). Structured zone + masks + IJK as the default layout, viewable in ParaView; unstructured layout optional (§3.7) |
+| Ghost layers | One ghost layer for boundary cells, added by the solver. Mesher default `ghost_layers: 0`, optional padding (§3.7) |
+| Pinch cells | Fill to connect, iterated; `remove` / `report` available (§3.5) |
+| Validation tool | Add conda-forge `cgns` (`cgnscheck`) to `env_api` (§8) |
+| Platforms | Linux, Windows 11, macOS; Python >= 3.11 (§8) |
+
+No open items.
