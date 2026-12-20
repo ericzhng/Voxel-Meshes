@@ -542,8 +542,10 @@ Where the code differs from the text above:
 
 Open items:
 
-- `cgnscheck` has not run: the conda-forge `cgns` package is not installed in `env_api`. Its
-  dry run adds `cgns`, `hdf5`, `krb5`, `libaec`, `libcurl` and `libssh2` and changes none of the
-  pip-installed `h5py`, `vtk` or `gmsh`. The test skips until then.
+- `cgnscheck` (conda-forge `cgns` 4.5.1, installed in `env_api`) reports no errors for the 2D
+  and 3D, structured and unstructured layouts with named sets and ghost layers. It does warn about:
+  face patches inside the box ("not boundary elements", expected for a masked structured grid);
+  custom field names; missing dimensional exponents; no family name on the zone; and a zero Z
+  range in 2D.
 - CI has not run (the repository has no remote), so Python 3.11/3.13, Linux and macOS are
   unverified.

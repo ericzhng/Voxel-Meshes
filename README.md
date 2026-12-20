@@ -2,8 +2,8 @@
 
 Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patches and CGNS export.
 
-> **Status:** the milestones of [docs/PLAN.md](docs/PLAN.md) are implemented. CI and `cgnscheck`
-> have not been run yet.
+> **Status:** the milestones of [docs/PLAN.md](docs/PLAN.md) are implemented. CI has not been
+> run yet.
 
 ## Features
 

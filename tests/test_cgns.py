@@ -110,6 +110,31 @@ def test_cgnscheck_is_clean(tmp_path: Path) -> None:
     assert "ERROR" not in done.stdout
 
 
+@pytest.mark.cgns
+@pytest.mark.skipif(_cgnscheck() is None, reason="cgnscheck (conda-forge cgns) is not installed")
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_cgnscheck_accepts_named_sets(tmp_path: Path, dimension: int) -> None:
+    data: dict[str, Any] = {
+        "sets": [
+            {"name": "right", "select": {"normal": "+e1"}},
+            {"name": "rim", "kind": "edge", "select": {"side": "e1_min"}},
+            {"name": "pin", "kind": "node", "select": {"side": "e2_min"}},
+        ],
+        "output": {"layout": "both", "ghost_layers": 1},
+    }
+    if dimension == 2:
+        implicit = {"f": "x**2 + 4*y**2 - 0.01", "window": [-0.2, 0.2, -0.1, 0.1]}
+        data["input"] = {"dimension": 2, "implicit": implicit}
+    result = api.run(_job(tmp_path, **data))
+    out = tmp_path / "sets.cgns"
+    api.export(result, str(out))
+    tool = _cgnscheck()
+    assert tool is not None
+    done = subprocess.run([tool, str(out)], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "ERROR" not in done.stdout
+
+
 def test_file_attributes_follow_adf_mapping(tmp_path: Path) -> None:
     write_cgns(tmp_path / "a.cgns", api.run(_job(tmp_path)).mesh)
     with h5py.File(tmp_path / "a.cgns") as file:
