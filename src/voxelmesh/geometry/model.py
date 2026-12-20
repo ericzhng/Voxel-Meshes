@@ -70,7 +70,8 @@ class TriSurface:
         if tag.shape != (len(f),):
             raise ValueError("face_tag must have shape (F,)")
         diagonal = float(np.linalg.norm(np.ptp(v, axis=0)))
-        step = max(diagonal * merge_tolerance, 1e-300)
+        # A tiny positive step keeps the integer keys in range.
+        step = max(diagonal * merge_tolerance, diagonal * 1e-15, 1e-300)
         key = np.round((v - v.min(axis=0)) / step).astype(np.int64)
         _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
         f = inverse.reshape(-1)[f]

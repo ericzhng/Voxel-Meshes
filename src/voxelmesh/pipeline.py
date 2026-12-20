@@ -11,6 +11,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -19,6 +20,7 @@ from numpy.typing import NDArray
 from voxelmesh.config import AXIS_NAMES, FrameSpec, MeshJob, RefinementSpec
 from voxelmesh.export import write_cgns
 from voxelmesh.frame import Frame
+from voxelmesh.geometry.features import snap_coordinates
 from voxelmesh.geometry.implicit import TAG_NAMES, implicit_loops
 from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.region import PolyRegion
@@ -27,6 +29,8 @@ from voxelmesh.geometry.validate import require_closed
 from voxelmesh.grid import RectilinearGrid, build_grid
 from voxelmesh.grid.refinement import Zone
 from voxelmesh.io import load_surface
+from voxelmesh.io.cad import SUFFIXES as CAD_SUFFIXES
+from voxelmesh.io.cad import read_cad_face
 from voxelmesh.mesh.pinch import resolve_pinches
 from voxelmesh.mesh.topology import drop_small_components
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
@@ -95,7 +99,12 @@ def load_geometry(job: MeshJob) -> Geometry:
     if spec.implicit is not None:
         return _implicit_region(job)
     assert spec.path is not None
-    surface = load_surface(spec.path, spec.units)
+    is_cad = Path(spec.path).suffix.lower() in CAD_SUFFIXES
+    if spec.dimension == 2 and spec.slice is None and is_cad:
+        return read_cad_face(
+            spec.path, spec.cad_face, spec.units, spec.chord_tolerance, tuple(job.frame.normal)
+        )
+    surface = load_surface(spec.path, spec.units, spec.chord_tolerance)
     if spec.dimension == 3:
         return require_closed(surface)
     if spec.slice is not None:
@@ -164,6 +173,7 @@ def make_grid(
         list(local.min(axis=0)),
         list(local.max(axis=0)),
         job.grid,
+        snapped=snap_coordinates(geometry, local) if job.grid.auto_snap else None,
         zones=zones,
         cell_budget=cell_budget,
     )
