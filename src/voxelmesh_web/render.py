@@ -8,6 +8,7 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -319,6 +320,19 @@ class Scene:
         eye, up = VIEWS[view]
         self.plotter.view_vector(eye @ axes, viewup=up @ axes)
         self.plotter.reset_camera()
+        self.camera_moved = True
+
+    def set_camera(self, data: Mapping[str, Any]) -> None:
+        """Restore a camera described like the browser view reports it."""
+        camera = self.camera
+        camera.position = data["position"]
+        camera.focal_point = data["focalPoint"]
+        camera.up = data["viewUp"]
+        self._parallel = bool(data["parallelProjection"])
+        camera.parallel_projection = self._parallel
+        camera.parallel_scale = data["parallelScale"]
+        camera.view_angle = data["viewAngle"]
+        self.plotter.reset_camera_clipping_range()
         self.camera_moved = True
 
     def look_at(self, frame: api.Frame | None) -> None:

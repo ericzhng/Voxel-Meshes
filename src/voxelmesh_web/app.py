@@ -21,11 +21,12 @@ from trame.widgets import vuetify3 as v3
 
 from voxelmesh import api
 from voxelmesh_web import picking
-from voxelmesh_web.controller import Controller
+from voxelmesh_web.controller import VIEW_KEYS, Controller
 from voxelmesh_web.render import Scene
 from voxelmesh_web.state import default_state
 from voxelmesh_web.views import (
     build_drawer,
+    build_project_dialogs,
     build_status_bar,
     build_toolbar,
     build_view_tools,
@@ -124,6 +125,45 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         segment.update({k: v for k, v in fields.items() if str(v).strip()})
         session.add_segment(segment)
 
+    def project_new() -> None:
+        if state.busy:
+            return
+        session.guard(session.new_project)
+        state.upload = None
+        state.dialog = ""
+
+    def project_list() -> None:
+        session.guard(session.refresh_projects)
+        state.dialog = "open"
+
+    def project_save(name: str, camera: Any = None, overwrite: bool = False) -> None:
+        def save() -> None:
+            if session.save_project(name, camera, overwrite):
+                state.dialog = state.existing_name = ""
+            else:
+                state.existing_name = name
+                state.dialog = "saveas"
+
+        if not state.busy:
+            session.guard(save)
+
+    async def project_open(name: str) -> None:
+        if state.busy:
+            return
+        opened: list[Any] = []
+        with state:
+            state.dialog, state.upload = "", None
+            session.guard(lambda: opened.append(session.load_saved(name)))
+        # Run the change handlers of the restored settings before meshing: they drop the mesh.
+        state.flush()
+        if not opened or state.error:
+            return
+        if opened[0].meshed:
+            await apply()
+        with state:
+            session.restore_camera(opened[0].camera)
+            session.check_unsaved()
+
     async def apply() -> None:
         if state.busy:
             return
@@ -188,6 +228,14 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "view": guarded(session.view),
         "align": guarded(session.align_frame),
     }
+
+    server.trigger("project_new")(project_new)
+    server.trigger("project_open")(project_open)
+    actions.update(project_list=project_list, project_save=project_save)
+
+    @state.change(*default_state(), *VIEW_KEYS)
+    def on_settings(**_: Any) -> None:
+        session.check_unsaved()
 
     @state.change("upload")
     def on_upload(upload: Any = None, **_: Any) -> None:
@@ -261,6 +309,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     with VAppLayout(server) as page, page.root:
         client.Style(_STYLE)
         build_toolbar(actions)
+        build_project_dialogs(actions)
         with v3.VNavigationDrawer(permanent=True, width=340):
             build_drawer(actions)
         with (
@@ -270,6 +319,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             build_view_tools(actions)
             view["view"] = vtk_widgets.VtkLocalView(
                 scene.plotter.render_window,
+                ref="view",
                 interactor_settings=("pick_mode ? select_controls : move_controls",),
                 box_selection=("pick_mode !== ''",),
                 box_selection_change=(on_box, "[$event]"),

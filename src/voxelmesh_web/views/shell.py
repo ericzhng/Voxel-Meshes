@@ -17,6 +17,8 @@ from trame.widgets import vuetify3 as v3
 ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf"
 DOWNLOAD_CGNS = "utils.download('mesh.cgns', trigger('download_cgns'), 'application/octet-stream')"
 DOWNLOAD_PROJECT = "utils.download('project.yaml', trigger('download_project'), 'text/yaml')"
+# The browser reports its camera, so that a project reopens with the same view.
+CAMERA = "(trame.refs.view ? trame.refs.view.getCamera() : null)"
 _VIEWS = (
     ("iso", "Isometric view"),
     ("front", "Front: along +e2"),
@@ -41,6 +43,11 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
     with v3.VAppBar(density="compact", color="blue-grey-darken-4", flat=True):
         v3.VIcon("mdi-cube-scan", classes="ml-4 mr-2")
         html.Span("Voxel Meshes", classes="text-subtitle-1 font-weight-medium mr-4")
+        _project_menu(actions)
+        html.Span(
+            "{{ project_name || 'Untitled project' }}{{ unsaved ? ' (unsaved)' : '' }}",
+            classes="text-body-2 mr-4",
+        )
         html.Span("{{ model_name }}", classes="text-body-2", style="opacity:0.75")
         v3.VSpacer()
         v3.VFileInput(
@@ -75,7 +82,119 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
             with v3.VList(density="compact"):
                 v3.VListItem(title="Mesh (CGNS)", click=DOWNLOAD_CGNS)
                 v3.VListItem(title="Project settings (YAML)", click=DOWNLOAD_PROJECT)
-                v3.VListItem(title="Save on this computer...", click="node = 'save'")
+                v3.VListItem(title="Save mesh on this computer...", click="node = 'save'")
+
+
+def _project_menu(actions: dict[str, Callable[..., Any]]) -> None:
+    with v3.VMenu():
+        with v3.Template(v_slot_activator="{ props }"):
+            v3.VBtn(
+                "Project",
+                prepend_icon="mdi-folder-cog-outline",
+                v_bind="props",
+                disabled=("busy",),
+                classes="mr-3",
+            )
+        with v3.VList(density="compact"):
+            v3.VListItem(
+                title="New",
+                prepend_icon="mdi-file-plus-outline",
+                click="unsaved ? (pending = '', dialog = 'discard') : trigger('project_new')",
+            )
+            v3.VListItem(
+                title="Open...",
+                prepend_icon="mdi-folder-open-outline",
+                click=actions["project_list"],
+            )
+            v3.VListItem(
+                title="Save",
+                prepend_icon="mdi-content-save-outline",
+                v_if="project_name",
+                click=(actions["project_save"], f"[project_name, {CAMERA}, true]"),
+            )
+            v3.VListItem(
+                title="Save as...",
+                prepend_icon="mdi-content-save-edit-outline",
+                click="new_name = project_name; existing_name = ''; dialog = 'saveas'",
+            )
+
+
+def build_project_dialogs(actions: dict[str, Callable[..., Any]]) -> None:
+    """Dialogs to open, name and discard projects.
+
+    Args:
+        actions: Server callbacks by name.
+    """
+    with (
+        v3.VDialog(model_value=("dialog === 'open'",), update_modelValue="dialog = ''", width=460),
+        v3.VCard(title="Open project", subtitle=("projects_dir",)),
+    ):
+        with v3.VCardText():
+            html.Div("No saved projects yet.", v_if="!project_list.length")
+            with v3.VList(density="compact", max_height=360):
+                v3.VListItem(
+                    v_for="p in project_list",
+                    key="p.name",
+                    title=("p.name",),
+                    subtitle=("p.modified + (p.model ? ', ' + p.model : '')",),
+                    prepend_icon="mdi-folder-outline",
+                    click=(
+                        "unsaved ? (pending = p.name, dialog = 'discard') "
+                        ": trigger('project_open', [p.name])"
+                    ),
+                )
+        with v3.VCardActions():
+            v3.VSpacer()
+            v3.VBtn("Cancel", click="dialog = ''")
+    with (
+        v3.VDialog(
+            model_value=("dialog === 'saveas'",), update_modelValue="dialog = ''", width=460
+        ),
+        v3.VCard(title="Save project as", subtitle=("projects_dir",)),
+    ):
+        save = (actions["project_save"], f"[new_name, {CAMERA}, existing_name === new_name]")
+        with v3.VCardText():
+            v3.VTextField(
+                v_model=("new_name",),
+                label="Project name",
+                autofocus=True,
+                density="compact",
+                variant="outlined",
+                hide_details=True,
+                keyup_enter=save,
+            )
+            html.Div(
+                "A project with this name exists. Save again to replace it.",
+                v_if="existing_name && existing_name === new_name",
+                classes="text-body-2 text-error mt-2",
+            )
+        with v3.VCardActions():
+            v3.VSpacer()
+            v3.VBtn("Cancel", click="dialog = ''")
+            v3.VBtn(
+                "{{ existing_name && existing_name === new_name ? 'Replace' : 'Save' }}",
+                color="primary",
+                disabled=("!new_name || !new_name.trim()",),
+                click=save,
+            )
+    with (
+        v3.VDialog(
+            model_value=("dialog === 'discard'",), update_modelValue="dialog = ''", width=420
+        ),
+        v3.VCard(title="Discard unsaved changes?"),
+    ):
+        v3.VCardText("The current settings have not been saved to a project.")
+        with v3.VCardActions():
+            v3.VSpacer()
+            v3.VBtn("Cancel", click="dialog = ''")
+            v3.VBtn(
+                "Discard",
+                color="error",
+                click=(
+                    "dialog = ''; pending ? trigger('project_open', [pending]) "
+                    ": trigger('project_new')"
+                ),
+            )
 
 
 def _tool(icon: str, tip: str, **extra: Any) -> None:

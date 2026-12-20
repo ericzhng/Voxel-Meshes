@@ -9,6 +9,17 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 from voxelmesh_web.views.panels import build_drawer
-from voxelmesh_web.views.shell import build_status_bar, build_toolbar, build_view_tools
+from voxelmesh_web.views.shell import (
+    build_project_dialogs,
+    build_status_bar,
+    build_toolbar,
+    build_view_tools,
+)
 
-__all__ = ["build_drawer", "build_status_bar", "build_toolbar", "build_view_tools"]
+__all__ = [
+    "build_drawer",
+    "build_project_dialogs",
+    "build_status_bar",
+    "build_toolbar",
+    "build_view_tools",
+]

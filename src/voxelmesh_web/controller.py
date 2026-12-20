@@ -8,6 +8,7 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import copy
 import logging
 import tempfile
 from collections.abc import Callable, MutableMapping, Sequence
@@ -18,7 +19,7 @@ import numpy as np
 import yaml
 
 from voxelmesh import api
-from voxelmesh_web import picking
+from voxelmesh_web import picking, project
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import Scene, set_color
 from voxelmesh_web.state import default_state, job_from_state, parse_numbers, state_from_job
@@ -43,6 +44,15 @@ _GEOMETRY_KEYS = (
     "slice_normal",
     "implicit_f",
     "implicit_window",
+)
+# Display options that belong to a project, besides the job settings.
+VIEW_KEYS = (
+    "clip_enabled",
+    "clip_axis",
+    "clip_position",
+    "show_overlay",
+    "show_pinch",
+    "save_path",
 )
 
 
@@ -74,6 +84,14 @@ def view_state() -> dict[str, Any]:
         "set_type": "normal",
         "set_value": "+e3",
         "save_path": "results/mesh.cgns",
+        "project_name": "",
+        "unsaved": False,
+        "project_list": [],
+        "projects_dir": "",
+        "dialog": "",
+        "new_name": "",
+        "existing_name": "",
+        "pending": "",
     }
 
 
@@ -97,6 +115,9 @@ class Controller:
         self._picked = np.empty((0, 3))
         self._loaded: tuple[Any, ...] = ()
         self.upload_dir = Path(tempfile.mkdtemp(prefix="voxelmesh-"))
+        self.projects = project.projects_dir()
+        state["projects_dir"] = str(self.projects)
+        self._saved = self._snapshot()
 
     # -- helpers ---------------------------------------------------------------------------
     def guard(self, action: Callable[[], None]) -> None:
@@ -431,6 +452,129 @@ class Controller:
         self.state["pick_mode"] = ""
         self.preview_grid()
         self.redraw()
+
+    # -- projects --------------------------------------------------------------------------
+    def _settings(self) -> dict[str, Any]:
+        """Job settings without what is recomputed, such as set sizes and colours."""
+        settings = {key: copy.deepcopy(self.state[key]) for key in default_state()}
+        settings["sets"] = [
+            {key: s[key] for key in ("name", "kind", "select")} for s in settings["sets"]
+        ]
+        return settings
+
+    def _snapshot(self) -> dict[str, Any]:
+        return {**self._settings(), **{key: self.state[key] for key in VIEW_KEYS}}
+
+    def check_unsaved(self) -> None:
+        """Flag settings that differ from the saved or newly created project."""
+        self.state["unsaved"] = self._snapshot() != self._saved
+
+    def mark_saved(self) -> None:
+        """Take the current settings as the saved ones."""
+        self._saved = self._snapshot()
+        self.state["unsaved"] = False
+
+    def new_project(self) -> None:
+        """Drop the model and mesh and return all settings to their defaults."""
+        defaults = {**default_state(), **view_state()}
+        for key in (*default_state(), *VIEW_KEYS):
+            self.state[key] = defaults[key]
+        for key in (
+            "node",
+            "model_name",
+            "model_info",
+            "watertight",
+            "face_ids",
+            "plot_svg",
+            "estimate",
+            "stats",
+            "pick_mode",
+            "picked_count",
+            "set_name",
+            "project_name",
+            "error",
+        ):
+            self.state[key] = defaults[key]
+        self.geometry, self.result, self._loaded = None, None, ()
+        self._picked = np.empty((0, 3))
+        self.redraw()
+        self.state["message"] = "New project"
+        self.mark_saved()
+
+    def refresh_projects(self) -> None:
+        """Update the list of saved projects."""
+        self.state["project_list"] = project.list_projects(self.projects)
+
+    def save_project(self, name: str, camera: Any = None, overwrite: bool = False) -> bool:
+        """Save settings, view and a copy of the model under a project name.
+
+        Args:
+            name: Project name.
+            camera: Camera of the browser view.
+            overwrite: Replace another project of that name.
+
+        Returns:
+            ``False`` if another project has the name and ``overwrite`` is not set.
+
+        Raises:
+            ValueError: For an unsafe name or a missing model file.
+        """
+        name = project.check_name(name)
+        current = str(self.state["project_name"])
+        taken = name.lower() != current.lower() and project.exists(self.projects, name)
+        if taken and not overwrite:
+            return False
+        model = None
+        path = str(self.state["file_path"]).strip()
+        if self.state["source"] == "file" and path:
+            model = Path(path)
+        content = project.Project(
+            settings=self._settings(),
+            view={key: self.state[key] for key in VIEW_KEYS},
+            camera=project.normalize_camera(camera),
+            meshed=self.result is not None,
+            model=model,
+        )
+        saved = project.write_project(self.projects, name, content)
+        if model is not None:
+            # Work on the project's copy from now on; it is the same geometry.
+            loaded = self._loaded == self._geometry_key()
+            self.state["file_path"] = str(saved)
+            if loaded:
+                self._loaded = self._geometry_key()
+        self.state["project_name"] = name
+        self.state["message"] = f"Saved project {name}"
+        self.mark_saved()
+        return True
+
+    def load_saved(self, name: str) -> project.Project:
+        """Restore a project's settings and model; the caller regenerates the mesh.
+
+        Returns:
+            The project, for its ``meshed`` flag and camera.
+
+        Raises:
+            ValueError: If the project or its model cannot be read.
+        """
+        content = project.read_project(self.projects, name)
+        self.new_project()
+        for key, value in content.settings.items():
+            self.state[key] = value
+        for key in VIEW_KEYS:
+            if key in content.view:
+                self.state[key] = content.view[key]
+        self.state["project_name"] = project.check_name(name)
+        self.mark_saved()
+        if content.model is not None or content.settings["source"] == "implicit":
+            self.load()
+        self.state["message"] = f"Opened project {name}"
+        return content
+
+    def restore_camera(self, camera: dict[str, Any] | None) -> None:
+        """Show the view saved with a project."""
+        if self.scene is not None and camera is not None:
+            self.scene.set_camera(camera)
+            self._refresh()
 
     # -- save ------------------------------------------------------------------------------
     def _require_result(self) -> api.MeshResult:

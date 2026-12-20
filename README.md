@@ -67,6 +67,13 @@ python -m voxelmesh run examples/ellipse_2d.yaml -o results/ellipse.cgns
 python -m voxelmesh_web --port 8080
 ```
 
+### Projects
+
+In the web UI, **Project > Save** keeps a model and its setup for next time. Each project is a
+folder in `~/VoxelMeshProjects` (set `VOXELMESH_PROJECTS` to use another place) holding a copy of
+the model, all settings, the display options and the camera. **Project > Open** restores them and
+generates the mesh again if the project had one. The mesh itself is not stored: export it as CGNS.
+
 Without `pip install -e .`, set `PYTHONPATH=src`. From Python:
 
 ```python

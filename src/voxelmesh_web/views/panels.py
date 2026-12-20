@@ -298,9 +298,9 @@ def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _heading("Save on this computer")
     _field("save_path", "Mesh file")
     _button("Save", actions["save"], primary=True, disabled=("!stats.length",))
-    _heading("Open a saved project")
-    _field("project_path", "Project file (.yaml)")
-    _button("Open project", actions["open_project"])
+    _heading("Read settings from a file")
+    _field("project_path", "Settings file (.yaml)")
+    _button("Read settings", actions["open_project"])
 
 
 def _leaf(title: str, node: str, icon: str, done: str = "") -> None:
@@ -390,7 +390,7 @@ def _tree(actions: dict[str, Callable[..., Any]]) -> None:
             with v3.Template(v_slot_prepend=True):
                 v3.VIcon("mdi-square", color=("s.color",))
             v3.VListItemTitle("{{ s.name }} ({{ s.kind }}, {{ s.count }})")
-        _leaf("Export and projects", "save", "mdi-content-save-outline")
+        _leaf("Export", "save", "mdi-content-save-outline")
 
 
 def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
@@ -408,7 +408,7 @@ def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
         ("apply", "Meshing", _apply_panel),
         ("results", "Results", _result_panel),
         ("sets", "Sets", _sets_panel),
-        ("save", "Export and projects", _save_panel),
+        ("save", "Export", _save_panel),
     )
     with html.Div(classes="d-flex flex-column", style="height:100%"):
         with html.Div(style="flex:0 0 auto;max-height:55%;overflow-y:auto"):
