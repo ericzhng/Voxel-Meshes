@@ -13,6 +13,7 @@ from voxelmesh.export import read_cgns
 from voxelmesh.io.project import load_project, save_project
 from voxelmesh.pipeline import (
     CELL_BUDGET,
+    Geometry,
     MeshResult,
     export,
     load_geometry,
@@ -24,6 +25,7 @@ from voxelmesh.sets import NamedSet
 
 __all__ = [
     "CELL_BUDGET",
+    "Geometry",
     "MeshJob",
     "MeshResult",
     "NamedSet",

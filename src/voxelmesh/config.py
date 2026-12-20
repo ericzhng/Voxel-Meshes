@@ -30,6 +30,14 @@ class ImplicitSpec:
 
 
 @dataclass
+class SliceSpec:
+    """Plane that cuts a 3D body to give a 2D region (global, m)."""
+
+    point: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
+    normal: list[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])
+
+
+@dataclass
 class InputSpec:
     """Geometry source.
 
@@ -39,6 +47,7 @@ class InputSpec:
         dimension: 2 or 3.
         cad_face: Planar CAD face id used as the 2D region.
         implicit: Implicit 2D region, used instead of a file.
+        slice: Cut a 3D body with a plane to obtain the 2D region.
         chord_tolerance: Maximum chord error (m) of CAD tessellation; default is relative to size.
     """
 
@@ -47,6 +56,7 @@ class InputSpec:
     dimension: int = 3
     cad_face: int | None = None
     implicit: ImplicitSpec | None = None
+    slice: SliceSpec | None = None
     chord_tolerance: float | None = None
 
 

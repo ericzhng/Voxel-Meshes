@@ -16,10 +16,13 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from voxelmesh.config import AXIS_NAMES, FrameSpec, InputSpec, MeshJob, RefinementSpec
+from voxelmesh.config import AXIS_NAMES, FrameSpec, MeshJob, RefinementSpec
 from voxelmesh.export import write_cgns
 from voxelmesh.frame import Frame
+from voxelmesh.geometry.implicit import TAG_NAMES, implicit_loops
 from voxelmesh.geometry.model import TriSurface
+from voxelmesh.geometry.region import PolyRegion
+from voxelmesh.geometry.section import region_from_planar_surface, slice_surface
 from voxelmesh.geometry.validate import require_closed
 from voxelmesh.grid import RectilinearGrid, build_grid
 from voxelmesh.grid.refinement import Zone
@@ -30,6 +33,7 @@ from voxelmesh.mesh.voxel_mesh import VoxelMesh
 from voxelmesh.sets import NamedSet, resolve_sets
 from voxelmesh.stats import mesh_statistics
 from voxelmesh.voxelize import fraction_3d
+from voxelmesh.voxelize.fraction2d import fraction_2d
 
 _log = logging.getLogger(__name__)
 
@@ -38,6 +42,7 @@ CELL_BUDGET = 20_000_000
 _KEEP_TOLERANCE = 1e-6
 
 Progress = Callable[[float, str], None]
+Geometry = TriSurface | PolyRegion
 
 
 @dataclass(frozen=True)
@@ -54,39 +59,71 @@ class MeshResult:
     """
 
     job: MeshJob
-    geometry: TriSurface
+    geometry: Geometry
     mesh: VoxelMesh
     statistics: dict[str, Any]
     sets: list[NamedSet]
 
 
-def load_geometry(spec: InputSpec) -> TriSurface:
-    """Load the 3D geometry of a job in global coordinates (m)."""
-    if spec.dimension != 3 or spec.path is None:
-        raise ValueError("only 3D file input is supported")
-    return require_closed(load_surface(spec.path, spec.units))
+def _implicit_region(job: MeshJob) -> PolyRegion:
+    """Region of ``input.implicit``; ``x, y`` are the local coordinates of the 2D frame."""
+    spec = job.input.implicit
+    assert spec is not None
+    resolution = spec.resolution
+    if job.grid.h:
+        # Sample at least four times finer than the voxels.
+        longest = max(spec.window[1] - spec.window[0], spec.window[3] - spec.window[2])
+        resolution = max(resolution, min(int(4 * longest / job.grid.h), 4000))
+    points, segments, tags = implicit_loops(spec.f, spec.window, resolution)
+    frame = Frame.from_line(job.frame.direction, job.frame.normal)
+    return PolyRegion(frame.to_global(points), segments, tags, frame.axes[2], dict(TAG_NAMES))
 
 
-def make_frame(spec: FrameSpec) -> Frame:
-    """Build the 3D frame of a job."""
-    return Frame.from_surface(spec.normal, spec.direction)
+def load_geometry(job: MeshJob) -> Geometry:
+    """Load the geometry of a job in global coordinates (m).
+
+    Args:
+        job: Validated job; its input, and for implicit regions also frame and grid size, are used.
+
+    Returns:
+        A closed surface in 3D, or a planar region in 2D.
+
+    Raises:
+        ValueError: If the geometry is invalid for the requested dimension.
+    """
+    spec = job.input
+    if spec.implicit is not None:
+        return _implicit_region(job)
+    assert spec.path is not None
+    surface = load_surface(spec.path, spec.units)
+    if spec.dimension == 3:
+        return require_closed(surface)
+    if spec.slice is not None:
+        return slice_surface(require_closed(surface), spec.slice.point, spec.slice.normal)
+    return region_from_planar_surface(surface, job.frame.normal)
+
+
+def make_frame(spec: FrameSpec, geometry: Geometry) -> Frame:
+    """Build the frame of a job; in 2D the geometry supplies the mesh plane."""
+    if isinstance(geometry, TriSurface):
+        return Frame.from_surface(spec.normal, spec.direction)
+    return Frame.from_line(spec.direction, geometry.normal, geometry.vertices[0])
 
 
 def _face_boxes(
-    geometry: TriSurface, ids: list[int], frame: Frame
+    geometry: Geometry, ids: list[int], frame: Frame
 ) -> list[tuple[NDArray[np.float64], NDArray[np.float64]]]:
     boxes = []
     for tag in ids:
-        rows = geometry.face_tag == tag
-        if not rows.any():
+        points = frame.to_local(geometry.tag_points(tag))
+        if not len(points):
             raise ValueError(f"refinement: no CAD face with id {tag}")
-        points = frame.to_local(geometry.corners[rows].reshape(-1, 3))
         boxes.append((points.min(axis=0), points.max(axis=0)))
     return boxes
 
 
 def refinement_zones(
-    specs: list[RefinementSpec], geometry: TriSurface, frame: Frame, dimension: int
+    specs: list[RefinementSpec], geometry: Geometry, frame: Frame, dimension: int
 ) -> dict[int, list[Zone]]:
     """Project refinement zones onto the grid axes."""
     zones: dict[int, list[Zone]] = {a: [] for a in range(dimension)}
@@ -116,7 +153,7 @@ def refinement_zones(
 
 def make_grid(
     job: MeshJob,
-    geometry: TriSurface,
+    geometry: Geometry,
     frame: Frame,
     cell_budget: int | None = CELL_BUDGET,
 ) -> RectilinearGrid:
@@ -143,9 +180,25 @@ def classify(
     return VoxelMesh(grid, frame, fraction, keep, added & keep)
 
 
+def _fractions(
+    job: MeshJob, grid: RectilinearGrid, geometry: Geometry, local: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.int64], float, NDArray[np.float32]]:
+    """Boundary pieces, their tags, the reference volume or area, and the cell fractions."""
+    if isinstance(geometry, TriSurface):
+        x, y, z = grid.nodes
+        k = job.voxelize.samples_per_axis
+        fraction = fraction_3d(local, geometry.triangles, x, y, z, k=k)
+        reference = geometry.exact_volume or geometry.volume()
+        return local[geometry.triangles], geometry.face_tag, reference, fraction
+    x, y = grid.nodes
+    fraction = fraction_2d(local, geometry.segments, x, y)
+    reference = geometry.exact_area or geometry.area()
+    return local[geometry.segments], geometry.edge_tag, reference, fraction
+
+
 def run(
     job: MeshJob,
-    geometry: TriSurface | None = None,
+    geometry: Geometry | None = None,
     cell_budget: int | None = CELL_BUDGET,
     progress: Progress | None = None,
 ) -> MeshResult:
@@ -171,27 +224,27 @@ def run(
 
     job.validate()
     report(0.0, "loading geometry")
-    geometry = geometry if geometry is not None else load_geometry(job.input)
-    frame = make_frame(job.frame)
+    geometry = geometry if geometry is not None else load_geometry(job)
+    if isinstance(geometry, TriSurface) != (job.input.dimension == 3):
+        raise ValueError("geometry does not match input.dimension")
+    frame = make_frame(job.frame, geometry)
     report(0.15, "building grid")
     grid = make_grid(job, geometry, frame, cell_budget)
     report(0.25, f"computing inside fractions of {grid.n_cells} cells")
     local = frame.to_local(geometry.vertices)
-    x, y, z = grid.nodes
-    fraction = fraction_3d(local, geometry.triangles, x, y, z, k=job.voxelize.samples_per_axis)
+    pieces, tags, reference, fraction = _fractions(job, grid, geometry, local)
     report(0.8, "classifying cells")
     mesh = classify(job, grid, frame, fraction)
     report(0.85, "resolving named sets")
     sets = resolve_sets(
         job.sets,
         mesh,
-        local[geometry.triangles],
-        geometry.face_tag,
+        pieces,
+        tags,
         geometry.tag_names,
         job.output.auto_patches,
     )
     report(0.9, "collecting statistics")
-    reference = geometry.exact_volume or geometry.volume()
     statistics = mesh_statistics(mesh, reference)
     statistics["patches"] = {s.name: len(s.ids) for s in sets}
     report(1.0, "done")

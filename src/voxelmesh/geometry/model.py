@@ -106,6 +106,10 @@ class TriSurface:
         """Return the axis-aligned ``(minimum, maximum)`` corners."""
         return self.vertices.min(axis=0), self.vertices.max(axis=0)
 
+    def tag_points(self, tag: int) -> NDArray[np.float64]:
+        """Corner coordinates of the triangles with one tag ``(n, 3)``."""
+        return np.asarray(self.corners[self.face_tag == tag].reshape(-1, 3))
+
     def with_vertices(self, vertices: NDArray[np.float64]) -> "TriSurface":
         """Return the same connectivity with new vertex coordinates, e.g. in another frame."""
         return TriSurface(
