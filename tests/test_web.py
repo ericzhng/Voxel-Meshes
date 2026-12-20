@@ -19,7 +19,7 @@ from vtkmodules.vtkRenderingCore import vtkCamera
 from voxelmesh import api
 from voxelmesh.geometry import shapes
 from voxelmesh.io.stl import write_stl
-from voxelmesh_web import picking
+from voxelmesh_web import picking, project
 from voxelmesh_web.app import create_server
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.render import Scene, set_data, voxel_surface
@@ -262,3 +262,75 @@ def test_align_keeps_global_axes_and_rejects_a_sphere() -> None:
     np.testing.assert_allclose(direction, [1, 0, 0])
     with pytest.raises(ValueError, match="flat faces"):
         picking.aligned_axes(shapes.sphere(0.05))
+
+
+def test_project_reopens_with_settings_view_and_model(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.projects = tmp_path / "projects"
+    session.load()
+    session.apply()
+    session.state.update(set_type="normal", set_value="+e3", set_name="lid", clip_enabled=True)
+    session.add_rule_set()
+    cells = session.result.mesh.n_cells
+    session.check_unsaved()
+    assert session.state["unsaved"]
+    camera = {
+        "position": [1.0, 2.0, 3.0],
+        "focalPoint": [0.0, 0.0, 0.0],
+        "viewUp": [0.0, 0.0, 1.0],
+        "parallelProjection": False,
+        "parallelScale": 0.5,
+        "viewAngle": 30.0,
+        "centerOfRotation": [0.0, 0.0, 0.0],
+    }
+    assert session.save_project("Lid box", camera)
+    assert not session.state["unsaved"]
+    copy = tmp_path / "projects" / "Lid box" / "model" / "box.stl"
+    assert Path(session.state["file_path"]) == copy
+    (tmp_path / "box.stl").unlink()  # the project must not depend on the original
+
+    session.new_project()
+    assert session.geometry is None
+    for key, empty in (("h", ""), ("sets", []), ("project_name", "")):
+        assert session.state[key] == empty
+
+    other = Controller({})
+    other.projects = session.projects
+    other.refresh_projects()
+    listed = [(p["name"], p["model"]) for p in other.state["project_list"]]
+    assert listed == [("Lid box", "box.stl")]
+    content = other.load_saved("Lid box")
+    assert content.meshed
+    assert content.camera is not None
+    assert content.camera["position"] == [1.0, 2.0, 3.0]
+    assert other.state["clip_enabled"]
+    assert other.state["h"] == "0.01"
+    assert not other.state["unsaved"]
+    other.apply()
+    assert other.result.mesh.n_cells == cells
+    assert [s["name"] for s in other.state["sets"]] == ["lid"]
+    other.check_unsaved()
+    assert not other.state["unsaved"]
+
+
+def test_project_names_are_checked_and_not_replaced_silently(tmp_path: Path) -> None:
+    session = Controller({})
+    session.projects = tmp_path
+    for name in ("", "..", "a/b", "a\\b", "con", "x" * 65, "end."):
+        with pytest.raises(ValueError, match="project name"):
+            session.save_project(name)
+    assert session.save_project("one")
+    session.new_project()
+    assert not session.save_project("One")
+    assert session.save_project("one", overwrite=True)
+
+
+def test_project_rejects_a_model_outside_its_folder(tmp_path: Path) -> None:
+    session = Controller({})
+    session.projects = tmp_path
+    session.save_project("bad")
+    path = tmp_path / "bad" / project.PROJECT_FILE
+    text = path.read_text(encoding="utf-8").replace("model: null", "model: ../../secret.stl")
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="model name"):
+        session.load_saved("bad")
