@@ -121,6 +121,7 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 style="word-break:break-all",
             )
         _select("units", "File units (STL, OBJ, BREP)", ["mm", "m", "cm", "um", "inch", "ft"])
+        _note("The model reloads by itself when these settings change.")
         with html.Div(v_if="dimension == 2"):
             _field("cad_face", "Face number", "Only needed if the file has several faces")
             _check("slice_enabled", "Cut a 3D body with a plane")
@@ -138,7 +139,6 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
     with html.Div(v_if="source === 'implicit'"):
         _field("implicit_f", "f(x, y)", "Cells where f <= 0 are kept")
         _field("implicit_window", "Window (m)", "xmin, xmax, ymin, ymax")
-    _button("Load", actions["load"], primary=True)
 
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:

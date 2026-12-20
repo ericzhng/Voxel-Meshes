@@ -22,7 +22,13 @@ from voxelmesh import api
 from voxelmesh_web import picking, project
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import Scene, set_color
-from voxelmesh_web.state import default_state, job_from_state, parse_numbers, state_from_job
+from voxelmesh_web.state import (
+    MESH_TYPES,
+    default_state,
+    job_from_state,
+    parse_numbers,
+    state_from_job,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -31,7 +37,7 @@ PRESETS = {
     "YZ": ("1, 0, 0", "0, 1, 0"),
     "ZX": ("0, 1, 0", "0, 0, 1"),
 }
-_GEOMETRY_KEYS = (
+GEOMETRY_KEYS = (
     "mesh_type",
     "source",
     "file_path",
@@ -131,7 +137,16 @@ class Controller:
             self.state["error"] = str(exc)
 
     def _geometry_key(self) -> tuple[Any, ...]:
-        return tuple(self.state[k] for k in _GEOMETRY_KEYS)
+        return tuple(self.state[k] for k in GEOMETRY_KEYS)
+
+    def needs_load(self) -> bool:
+        """Whether the input settings call for (re)loading the geometry.
+
+        Nothing is loaded for a file source until a file is chosen.
+        """
+        if self.state["source"] == "file" and not str(self.state["file_path"]).strip():
+            return False
+        return self.geometry is None or self._loaded != self._geometry_key()
 
     def redraw(self, reset_camera: bool = False) -> None:
         """Rebuild the scene from the current geometry, mesh and options."""
@@ -282,7 +297,7 @@ class Controller:
     # -- meshing ---------------------------------------------------------------------------
     def prepare(self) -> api.MeshJob:
         """Job to run, reloading the geometry if the input settings changed."""
-        if self.geometry is None or self._loaded != self._geometry_key():
+        if self.needs_load():
             self.load()
         return job_from_state(self.state)
 
@@ -563,6 +578,12 @@ class Controller:
         self.new_project()
         for key, value in content.settings.items():
             self.state[key] = value
+        if "mesh_type" not in content.settings:  # saved before the mesh type selector
+            self.state["mesh_type"] = next(
+                k
+                for k, v in MESH_TYPES.items()
+                if v == (self.state["source"], self.state["dimension"])
+            )
         for key in VIEW_KEYS:
             if key in content.view:
                 self.state[key] = content.view[key]

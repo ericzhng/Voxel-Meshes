@@ -341,3 +341,16 @@ def test_project_rejects_a_model_outside_its_folder(tmp_path: Path) -> None:
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="model name"):
         session.load_saved("bad")
+
+
+def test_geometry_reloads_when_input_settings_change(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    assert session.needs_load()
+    session.load()
+    assert not session.needs_load()
+    session.state["units"] = "m"
+    assert session.needs_load()
+    session.load()
+    assert not session.needs_load()
+    session.state["file_path"] = ""
+    assert not session.needs_load()  # nothing to load without a file

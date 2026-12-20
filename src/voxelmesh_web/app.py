@@ -21,7 +21,7 @@ from trame.widgets import vuetify3 as v3
 
 from voxelmesh import api
 from voxelmesh_web import picking
-from voxelmesh_web.controller import VIEW_KEYS, Controller
+from voxelmesh_web.controller import GEOMETRY_KEYS, VIEW_KEYS, Controller
 from voxelmesh_web.render import Scene
 from voxelmesh_web.state import MESH_TYPES, default_state
 from voxelmesh_web.views import (
@@ -205,7 +205,6 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         return call
 
     actions = {
-        "load": guarded(session.load),
         "preset": guarded(session.preset),
         "add_segment": guarded(add_segment),
         "add_zone": guarded(
@@ -262,16 +261,18 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
         session.guard(update)
 
-    @state.change("implicit_f", "implicit_window")
-    def on_implicit(**_: Any) -> None:
-        if state.source != "implicit" or session.geometry is None:
-            return
-        try:
-            session.load()  # live contour preview
-        except ValueError as exc:  # half-typed expression
-            state.error = str(exc)
-        else:
-            state.error = ""
+    reload_ticket = 0
+
+    @state.change(*GEOMETRY_KEYS)
+    async def on_input(**_: Any) -> None:
+        # Reload the model once the user pauses; typed fields fire on every keystroke.
+        nonlocal reload_ticket
+        reload_ticket += 1
+        ticket = reload_ticket
+        await asyncio.sleep(0.5)
+        if ticket == reload_ticket and session.needs_load():
+            with state:
+                session.guard(session.load)
 
     @state.change(*_DISPLAY_KEYS)
     def on_display(**_: Any) -> None:
