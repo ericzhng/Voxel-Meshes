@@ -172,6 +172,17 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
         session.guard(update)
 
+    @state.change("implicit_f", "implicit_window")
+    def on_implicit(**_: Any) -> None:
+        if state.source != "implicit" or session.geometry is None:
+            return
+        try:
+            session.load()  # live contour preview
+        except ValueError as exc:  # half-typed expression
+            state.error = str(exc)
+        else:
+            state.error = ""
+
     @state.change(*_DISPLAY_KEYS)
     def on_display(**_: Any) -> None:
         session.guard(session.redraw)
