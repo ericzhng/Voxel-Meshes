@@ -7,7 +7,16 @@ name = "voxel-meshes"
 version = "0.1.0"
 description = "Voxel mesh generation from CAD and tessellated models with CGNS export and a web UI."
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
 authors = [{ name = "Hui Zhang", email = "buaa.zhanghui@gmail.com" }]
 dependencies = [
     "numpy>=2.0",
@@ -27,7 +36,7 @@ where = ["src"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py311"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -42,13 +51,13 @@ convention = "google"
 "tests/**" = ["D"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.11"
 strict = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
 # Third-party packages without type information.
-module = ["gmsh", "gmsh.*", "h5py", "h5py.*", "meshio", "meshio.*", "trame", "trame.*", "vtk", "vtkmodules.*", "scipy", "scipy.*"]
+module = ["gmsh", "gmsh.*", "h5py", "h5py.*", "meshio", "meshio.*", "trame", "trame.*", "vtk", "vtkmodules.*", "scipy", "scipy.*", "yaml"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -59,4 +68,5 @@ markers = [
     "slow: long-running tests (large grids, CAD import)",
     "cad: needs gmsh with OpenCASCADE",
     "web: needs the web UI stack (pyvista, trame)",
+    "cgns: needs the cgnscheck tool (conda-forge cgns)",
 ]

@@ -14,12 +14,13 @@ Tool-agnostic instructions for AI coding agents (Claude Code, Antigravity, Gemin
   normalized coordinate `s in [0, 1]`). Cells are kept by inside-fraction threshold. Named
   face/edge/node sets become boundary patches, and the result is exported to CGNS. A web UI
   (trame) sits on top of the core library. The design and milestones are in `docs/PLAN.md`.
-- **Languages & versions:** Python >= 3.12 now. C++20 later for hot kernels (Part 4 applies once
+- **Languages & versions:** Python >= 3.11 now. C++20 later for hot kernels (Part 4 applies once
   `cpp/` exists).
 - **Runtime dependencies (all already in `env_api`):** numpy, scipy, h5py (CGNS/HDF5 writer),
   gmsh (OpenCASCADE CAD import), meshio, PyYAML. The web UI adds pyvista, vtk, trame, trame-vtk
-  and trame-vuetify. Dev tools: pytest, ruff, mypy. Ask before adding anything else (e.g.
-  trimesh, pyCGNS, the conda-forge `cgns` package).
+  and trame-vuetify. Dev tools: pytest, ruff, mypy, and `cgnscheck` from the conda-forge `cgns`
+  package (optional; tests skip without it). Ask before adding anything else (e.g. trimesh,
+  pyCGNS).
 - **Target platforms:** Windows 11, Linux, macOS
 - **Environment:** conda env `env_api` (miniforge3). Shell state does not persist between agent
   calls, so don't rely on `conda activate`. Use `conda run -n env_api <cmd>` (e.g.
@@ -37,7 +38,12 @@ Tool-agnostic instructions for AI coding agents (Claude Code, Antigravity, Gemin
     `(n1, n2[, n3])` in `[0, 1]`.
   - Indices are 0-based everywhere except inside the CGNS writer/reader (1-based). Cell node
     ordering follows CGNS (`HEXA_8`, `QUAD_4` counter-clockwise seen from `+e3`).
-  - Keep rule: `fraction > threshold` (default 0.5, from config). Never hard-code the threshold.
+  - Keep rule: `fraction >= threshold` (default 0.5, from config). Never hard-code the threshold.
+- **CGNS convention:** the default layout is a structured zone over the full grid box with
+    `CellMask`, `VolumeFraction`, `PinchFilled` and `NodeMask` fields (`docs/PLAN.md` §3.7).
+- **Portability:** `pathlib` for paths, no shell calls; text files with `encoding="utf-8"`, STL and
+  3MF in binary mode; temp files via `tempfile` or `tmp_path`; call
+  `gmsh.initialize(interruptible=False)`.
 - **Project-specific rules:**
   - **Layering:** `voxelmesh` (core) must never import `voxelmesh_web`, trame, vtk or pyvista. The
     UI calls only `voxelmesh.api`. Core kernels take and return NumPy arrays so they can later be
@@ -148,7 +154,9 @@ header formats are in the language sections.
 
 ## Part 3: Python
 
-- **Syntax & typing:** Python >= 3.12 (`X | None`, built-in generics). Full annotations on every new
+- **Syntax & typing:** Python >= 3.11 (`X | None`, built-in generics). No 3.12-only features
+  (PEP 695 `type` aliases and generic syntax, PEP 701 f-string quoting, `typing.override`,
+  `itertools.batched`). Full annotations on every new
   or modified signature and attribute.
 - **Tests:** `pytest`, not `unittest` (unless extending an existing `unittest` suite). Test files are
   exempt from docstring rules. Seed via `np.random.default_rng(seed)`; state `rtol`/`atol` explicitly.

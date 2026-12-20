@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.stl binary
+*.3mf binary
+*.cgns binary
+*.h5 binary
+*.hdf5 binary
+*.pdf binary
