@@ -22,6 +22,7 @@ from voxelmesh.io.stl import write_stl
 from voxelmesh_web import picking
 from voxelmesh_web.app import create_server
 from voxelmesh_web.controller import Controller
+from voxelmesh_web.render import voxel_surface
 from voxelmesh_web.state import default_state, job_from_state, state_from_job
 
 pytestmark = pytest.mark.web
@@ -166,3 +167,34 @@ def test_2d_session() -> None:
 def test_server_builds() -> None:
     _, session = create_server("voxelmesh-test")
     assert session.state["node"] == "geometry"
+
+
+def test_voxel_surface_holds_only_outer_faces(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.apply()
+    assert session.result is not None
+    mesh = session.result.mesh  # 4 x 3 x 2 cells
+    data = voxel_surface(mesh)
+    assert data.n_cells == 2 * (4 * 3 + 3 * 2 + 4 * 2)
+    np.testing.assert_allclose(data.bounds, [0, 0.04, 0, 0.03, 0, 0.02], atol=1e-12)
+    lower = mesh.cell_mask.copy()
+    lower[2:] = False  # what a clip plane at the middle of e1 keeps
+    assert voxel_surface(mesh, lower).bounds[1] == pytest.approx(0.02)
+
+
+def test_browser_camera_picks_like_the_server_camera(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.apply()
+    camera = picking.client_camera(
+        {
+            "position": [0.02, 0.015, 1.0],
+            "focalPoint": [0.02, 0.015, 0.01],
+            "viewUp": [0, 1, 0],
+            "parallelProjection": True,
+            "parallelScale": 0.03,
+            "viewAngle": 30,
+        }
+    )
+    session.state["pick_mode"] = "set"
+    session.box_selection([0, 400, 0, 400], camera, (400, 400))
+    assert session.state["picked_count"] == 12
