@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voxel-meshes"
+version = "0.1.0"
+description = "Voxel mesh generation from CAD and tessellated models with CGNS export and a web UI."
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Hui Zhang", email = "buaa.zhanghui@gmail.com" }]
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "h5py>=3.10",
+    "gmsh>=4.12",
+    "meshio>=5.3",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+web = ["pyvista>=0.44", "vtk>=9.3", "trame>=3.6", "trame-vtk>=2.8", "trame-vuetify>=2.7"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "RUF", "NPY", "PT", "D"]
+# D415: the project module header starts with "Module: package.module" (no trailing period).
+ignore = ["D203", "D213", "D415"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+# Third-party packages without type information.
+module = ["gmsh", "gmsh.*", "h5py", "h5py.*", "meshio", "meshio.*", "trame", "trame.*", "vtk", "vtkmodules.*", "scipy", "scipy.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: long-running tests (large grids, CAD import)",
+    "cad: needs gmsh with OpenCASCADE",
+    "web: needs the web UI stack (pyvista, trame)",
+]

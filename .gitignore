@@ -1,0 +1,94 @@
+# --- Python caches & packaging ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+wheels/
+
+# --- Tool caches ---
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.ipynb_checkpoints/
+*.prof
+*.lprof
+
+# --- Environments ---
+.venv/
+venv/
+env/
+.conda/
+node_modules/
+
+# --- C++ / CUDA (future cpp/; MSVC *.obj live under build/, so *.obj geometry stays tracked) ---
+out/
+cmake-build-*/
+CMakeUserPresets.json
+compile_commands.json
+*.o
+*.a
+*.lib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.cubin
+*.ptx
+*.fatbin
+*.nvcc*
+
+# --- Generated outputs ---
+results/
+examples/output/
+*.cgns
+*.vtk
+*.vtu
+*.vtp
+*.vtm
+*.h5
+*.hdf5
+*.msh
+# allow tiny committed test fixtures
+!tests/data/**
+
+# --- User geometry (ask before committing anything here) ---
+data/*
+!data/README.md
+!data/samples/
+
+# --- Logs & secrets ---
+*.log
+logs/
+.env
+.env.*
+*.pem
+*.key
+secrets.*
+credentials*.json
+
+# --- IDE & agent local files ---
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
+CLAUDE.local.md
+GEMINI.local.md
+AGENTS.local.md
+.claude/settings.local.json
