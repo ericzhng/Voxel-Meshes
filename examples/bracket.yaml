@@ -1,0 +1,23 @@
+# 3D: python examples/make_bracket.py && python -m voxelmesh run examples/bracket.yaml
+input:
+  path: examples/output/bracket.step
+frame:
+  normal: [0, 0, 1]
+  direction: [1, 0, 0]
+grid:
+  h: 1.0e-3
+  auto_snap: true
+  refinement:
+    - near: {plane: {axis: e3, coordinate: 0.008}}
+      h_min: 0.4e-3
+      d_max: 3.0e-3
+voxelize:
+  threshold: 0.5
+  pinch: fill
+sets:
+  - {name: bottom, select: {side: e3_min}}
+  - {name: load, select: {normal: "+e3", box: [[0, 0, 0.019], [0.04, 0.024, 0.021]]}}
+  - {name: rim, kind: edge, select: {between: [{side: e3_min}, {side: e1_min}]}}
+  - {name: probe, kind: node, select: {points: [[0.04, 0.012, 0.008]]}}
+output:
+  cgns: examples/output/bracket.cgns

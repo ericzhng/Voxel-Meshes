@@ -1,0 +1,13 @@
+# 2D: python -m voxelmesh run examples/ellipse_2d.yaml
+input:
+  dimension: 2
+  implicit:
+    f: "x**2/0.04 + y**2/0.01 - 1"
+    window: [-0.25, 0.25, -0.15, 0.15]
+grid:
+  h: 5.0e-3
+sets:
+  - {name: rim, select: {cad_faces: [curve]}}
+  - {name: left, kind: node, select: {box: [[-0.25, -0.15], [-0.19, 0.15]]}}
+output:
+  cgns: examples/output/ellipse.cgns

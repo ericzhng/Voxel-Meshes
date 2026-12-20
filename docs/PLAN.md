@@ -1,7 +1,8 @@
 # Voxel Meshes: Implementation Plan
 
-Status: draft, revised 2026-12-19 (decisions resolved, see §9). Python first; performance-critical
-kernels designed for a later C++ port. This file is the single plan of record.
+Status: M0 to M9 implemented on 2026-12-19; open items and deviations are in §10. Python first;
+performance-critical kernels designed for a later C++ port ([KERNELS.md](KERNELS.md)). This file
+is the single plan of record.
 
 ## 1. Goal
 
@@ -520,3 +521,29 @@ behaviour.
 | Platforms | Linux, Windows 11, macOS; Python >= 3.11 (§8) |
 
 No open items.
+
+## 10. Implementation notes (2026-12-19)
+
+Where the code differs from the text above:
+
+| Section | As built | Reason |
+|---|---|---|
+| §2 | `voxelize/overlap.py` does not exist; `geometry/region.py`, `voxelize/fraction2d.py`, `voxelize/winding.py`, `export/cgns_nodes.py`, `io/load.py` were added | See below |
+| §3.3 | Refinement zones define a size field that uniform segments equidistribute, instead of splitting axes into extra `end_spacing` segments | Same distance/threshold behaviour, fewer breakpoints |
+| §3.3 | Vinokur end slopes are iterated until the first and last cell sizes match the request | The plain formula only prescribes slopes |
+| §3.4 | No cut-cell detection: every column casts `k x k` rays | Same fractions; a column that crosses the surface needs those rays anyway |
+| §3.4 | Ties are resolved by symbolic perturbation, not random jitter; `voxelize.seed` was dropped | Deterministic and watertight |
+| §3.4 | 2D fractions are exact in every cell through Green's theorem, without clipping | Simpler |
+| §3.5 | A cell is kept when `phi >= threshold - 1e-6` | Round-off must not drop an exactly half-inside cell |
+| §3.6 | Set names are limited to 26 bytes | CGNS names hold 32 and split patches add a suffix |
+| §3.7 | Edge sets are `ZoneSubRegion_t` node pairs (`GridLocation = Vertex`) | A structured zone has no edge indices |
+| §3.1 | Leaky 3D surfaces raise by default; `voxelize.leaky: winding` opts into the fallback | Never mesh a damaged model silently |
+| §5 | Segment and refinement editors are add/remove forms; set rules take a YAML value | Smaller UI, full selector coverage |
+
+Open items:
+
+- `cgnscheck` has not run: the conda-forge `cgns` package is not installed in `env_api`. Its
+  dry run adds `cgns`, `hdf5`, `krb5`, `libaec`, `libcurl` and `libssh2` and changes none of the
+  pip-installed `h5py`, `vtk` or `gmsh`. The test skips until then.
+- CI has not run (the repository has no remote), so Python 3.11/3.13, Linux and macOS are
+  unverified.
