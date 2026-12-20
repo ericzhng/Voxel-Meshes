@@ -15,152 +15,268 @@ from typing import Any
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
-_DENSE: dict[str, Any] = {"density": "compact", "hide_details": True, "classes": "mb-2"}
+from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
+
+_DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
+_AXES = ("e1", "e2", "e3")
 
 
-def _field(key: str, label: str, **extra: Any) -> None:
-    v3.VTextField(v_model=(key,), label=label, **_DENSE, **extra)
+def _options(*pairs: tuple[str, Any]) -> list[dict[str, Any]]:
+    return [{"title": title, "value": value} for title, value in pairs]
+
+
+def _field(key: str, label: str, hint: str = "", **extra: Any) -> None:
+    v3.VTextField(
+        v_model=(key,),
+        label=label,
+        hint=hint,
+        persistent_hint=bool(hint),
+        hide_details=not hint,
+        **_DENSE,
+        **extra,
+    )
 
 
 def _select(key: str, label: str, items: list[Any], **extra: Any) -> None:
-    v3.VSelect(v_model=(key,), label=label, items=(f"{key}_items", items), **_DENSE, **extra)
+    v3.VSelect(
+        v_model=(key,),
+        label=label,
+        items=(f"{key}_items", items),
+        hide_details=True,
+        **_DENSE,
+        **extra,
+    )
 
 
-def _button(label: str, click: Any, **extra: Any) -> None:
-    v3.VBtn(label, click=click, size="small", classes="mr-2 mb-2", **extra)
+def _check(key: str, label: str) -> None:
+    v3.VCheckbox(v_model=(key,), label=label, density="compact", hide_details=True)
+
+
+def _button(label: str, click: Any, primary: bool = False, **extra: Any) -> None:
+    v3.VBtn(
+        label,
+        click=click,
+        size="small",
+        variant="flat" if primary else "tonal",
+        color="primary" if primary else None,
+        classes="mr-2 mb-2",
+        **extra,
+    )
+
+
+def _heading(text: str) -> None:
+    html.Div(text, classes="text-overline text-medium-emphasis mt-2")
+
+
+def _note(text: str, **extra: Any) -> None:
+    html.Div(text, classes="text-body-2 text-medium-emphasis mb-3", **extra)
 
 
 def _pick(label: str, mode: str) -> None:
-    _button(
+    v3.VBtn(
         label,
-        f"pick_mode = pick_mode === '{mode}' ? '' : '{mode}'",
+        click=f"pick_mode = pick_mode === '{mode}' ? '' : '{mode}'",
+        size="small",
+        prepend_icon="mdi-cursor-default-click-outline",
+        variant=(f"pick_mode === '{mode}' ? 'flat' : 'tonal'",),
         color=(f"pick_mode === '{mode}' ? 'primary' : undefined",),
+        classes="mr-2 mb-2",
     )
+
+
+@contextmanager
+def _advanced(title: str = "Advanced") -> Iterator[None]:
+    with (
+        v3.VExpansionPanels(variant="accordion", flat=True, classes="mb-3 border rounded"),
+        v3.VExpansionPanel(),
+    ):
+        v3.VExpansionPanelTitle(title)
+        with v3.VExpansionPanelText():
+            yield
 
 
 def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _select("source", "source", ["file", "implicit"])
-    _select("dimension", "dimension", [2, 3])
-    with html.Div(v_if="source === 'file'"):
-        v3.VFileInput(v_model=("upload", None), label="upload a model", **_DENSE)
-        _field("file_path", "file path")
-        _select("units", "units (STL, OBJ, BREP)", ["mm", "m", "cm", "um", "inch", "ft"])
-        _field("chord_tolerance", "CAD chord tolerance (m)")
-        _select("leaky", "surfaces with holes", ["error", "winding"], v_if="dimension == 3")
-        with html.Div(v_if="dimension == 2"):
-            _field("cad_face", "planar CAD face id")
-            v3.VCheckbox(v_model=("slice_enabled",), label="slice a 3D body", **_DENSE)
-            with html.Div(v_if="slice_enabled"):
-                _field("slice_point", "slice point (m)")
-                _field("slice_normal", "slice normal")
-    with html.Div(v_if="source === 'implicit'"):
-        _field("implicit_f", "f(x, y) <= 0")
-        _field("implicit_window", "window: xmin, xmax, ymin, ymax (m)")
-    _button("Load", actions["load"], color="primary")
-    html.Div("{{ model_info }}", classes="text-body-2")
-    v3.VChip(
-        "{{ watertight }}",
-        v_if="watertight",
-        size="small",
-        color=("watertight === 'not watertight' ? 'red' : 'green'",),
+    _select(
+        "source",
+        "Geometry from",
+        _options(("CAD or mesh file", "file"), ("Formula (2D only)", "implicit")),
     )
+    _select(
+        "dimension",
+        "Mesh type",
+        _options(("3D volume (hexahedra)", 3), ("2D area (quads)", 2)),
+    )
+    with html.Div(v_if="source === 'file'"):
+        v3.VFileInput(
+            v_model=("upload", None),
+            label="Choose a model file",
+            accept=ACCEPT,
+            hide_details=True,
+            **_DENSE,
+        )
+        _select("units", "File units (STL, OBJ, BREP)", ["mm", "m", "cm", "um", "inch", "ft"])
+        with html.Div(v_if="dimension == 2"):
+            _field("cad_face", "Face number", "Only needed if the file has several faces")
+            _check("slice_enabled", "Cut a 3D body with a plane")
+            with html.Div(v_if="slice_enabled", classes="mt-2"):
+                _field("slice_point", "Point on the plane (m)")
+                _field("slice_normal", "Plane normal")
+        with _advanced():
+            _field("file_path", "File path on this computer")
+            _field("chord_tolerance", "CAD chord tolerance (m)", "Empty = automatic")
+            _select(
+                "leaky",
+                "Surfaces with holes",
+                _options(("Stop with an error", "error"), ("Mesh anyway (winding)", "winding")),
+                v_if="dimension == 3",
+            )
+    with html.Div(v_if="source === 'implicit'"):
+        _field("implicit_f", "f(x, y)", "Cells where f <= 0 are kept")
+        _field("implicit_window", "Window (m)", "xmin, xmax, ymin, ymax")
+    _button("Load", actions["load"], primary=True)
 
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    for name in ("XY", "YZ", "ZX"):
-        _button(name, (actions["preset"], f"['{name}']"), v_if="dimension == 3")
-    _field("normal", "normal e3 (global)")
-    _field("direction", "direction e1 (global)")
-    _pick("Pick planar face", "normal")
-    _pick("Pick edge", "direction")
+    _note("The voxel axes: e1 follows the direction, e3 the normal.")
+    with html.Div(v_if="dimension == 3"):
+        _heading("Preset planes")
+        for name in ("XY", "YZ", "ZX"):
+            _button(name, (actions["preset"], f"['{name}']"))
+    _field("normal", "Normal (e3)", v_if="dimension == 3")
+    _field("direction", "Direction (e1)")
+    with html.Div(v_if="dimension == 3"):
+        _heading("Pick on the model")
+        _pick("Face for e3", "normal")
+        _pick("Edge for e1", "direction")
 
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _field("h", "global cell size h (m)")
-    _field("n", "or cells along the longest axis")
-    v3.VCheckbox(v_model=("auto_snap",), label="auto-snap to CAD faces", **_DENSE)
-    for axis in ("e1", "e2", "e3"):
-        _field(f"bp_{axis}", f"partitions on {axis} (local m)", v_if=f"dimension >= {axis[1]}")
-    _pick("Snap partition to face", "partition")
-    html.Div("{{ estimate }}", classes="text-body-2")
+    _field("n", "Cells along the longest side", "Ignored when a cell size is given")
+    _field("h", "Cell size", suffix="m")
+    _check("auto_snap", "Align grid lines with flat CAD faces")
+    html.Div("{{ estimate }}", classes="text-body-2 font-weight-medium my-2")
     html.Div(v_html=("plot_svg",))
+    with _advanced("Fixed grid lines"):
+        _note("Positions in mesh coordinates (m), separated by commas.")
+        for axis in _AXES:
+            _field(f"bp_{axis}", f"Lines on {axis}", v_if=f"dimension >= {axis[1]}")
+        _pick("Add from a face", "partition")
 
 
 def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    html.Div("Segments are applied in order along each axis.", classes="text-body-2 mb-2")
-    _select("seg_axis", "axis", ["e1", "e2", "e3"])
-    _select("seg_type", "type", ["uniform", "end_spacing", "size_function"])
-    _field("seg_n", "cells n")
-    _field("seg_h", "cell size h (m)", v_if="seg_type === 'uniform'")
-    _field("seg_start", "first size (m)", v_if="seg_type === 'end_spacing'")
-    _field("seg_end", "last size (m)", v_if="seg_type === 'end_spacing'")
-    _field("seg_expr", "relative size h(s)", v_if="seg_type === 'size_function'")
-    _field("seg_href", "reference size (m)", v_if="seg_type === 'size_function'")
-    _button("Add segment", actions["add_segment"])
+    _note("Vary the cell size along an axis. Segments apply in order between fixed grid lines.")
+    _select("seg_axis", "Axis", list(_AXES))
+    _select(
+        "seg_type",
+        "Spacing",
+        _options(
+            ("Uniform", "uniform"),
+            ("Graded from both ends", "end_spacing"),
+            ("Size formula h(s)", "size_function"),
+        ),
+    )
+    _field("seg_n", "Number of cells")
+    _field("seg_h", "Cell size", v_if="seg_type === 'uniform'", suffix="m")
+    _field("seg_start", "First cell size", v_if="seg_type === 'end_spacing'", suffix="m")
+    _field("seg_end", "Last cell size", v_if="seg_type === 'end_spacing'", suffix="m")
+    _field("seg_expr", "Relative size h(s), s from 0 to 1", v_if="seg_type === 'size_function'")
+    _field("seg_href", "Size where h(s) = 1", v_if="seg_type === 'size_function'", suffix="m")
+    _button("Add segment", actions["add_segment"], primary=True)
 
 
 def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _select("zone_kind", "near", ["plane", "box", "cad_faces"])
-    _field("zone_value", "YAML, e.g. {axis: e1, coordinate: 0} or [3, 4]")
-    _field("zone_h_min", "h_min (m)")
-    _field("zone_d_min", "d_min (m)")
-    _field("zone_d_max", "d_max (m)")
-    _button("Add zone", actions["add_zone"])
+    _note("Use smaller cells near a plane, a box or CAD faces.")
+    _select(
+        "zone_kind",
+        "Refine near",
+        _options(("A plane", "plane"), ("A box", "box"), ("CAD faces", "cad_faces")),
+    )
+    _field("zone_value", "Where", "Plane {axis: e1, coordinate: 0}; faces [3, 4]")
+    _field("zone_h_min", "Smallest cell size", suffix="m")
+    _field("zone_d_min", "Keep it up to distance", suffix="m")
+    _field("zone_d_max", "Back to normal at distance", suffix="m")
+    _button("Add zone", actions["add_zone"], primary=True)
 
 
 def _apply_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _field("threshold", "keep threshold", type="number", step="0.05")
-    _field("samples", "rays per cell and axis", type="number")
-    _select("pinch", "pinch cells", ["fill", "remove", "report"])
-    _field("min_component", "drop components smaller than", type="number")
-    _button("Apply", actions["apply"], color="primary", disabled=("busy",))
-    v3.VProgressLinear(v_model=("progress",), v_if="busy", height=8)
+    _field(
+        "threshold",
+        "Keep threshold",
+        "A cell is kept if this fraction of it is inside",
+        type="number",
+        step="0.05",
+    )
+    _select(
+        "pinch",
+        "Cells touching only at an edge or corner",
+        _options(("Fill the gap", "fill"), ("Remove", "remove"), ("Report only", "report")),
+    )
+    with _advanced():
+        _field("samples", "Rays per cell and axis", type="number")
+        _field("min_component", "Drop pieces smaller than (cells)", type="number")
+    _button("Generate mesh", actions["apply"], primary=True, disabled=("busy || !model_info",))
 
 
 def _result_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    v3.VCheckbox(v_model=("show_overlay",), label="overlay geometry", **_DENSE)
-    v3.VCheckbox(v_model=("show_pinch",), label="highlight pinch-filled cells", **_DENSE)
-    v3.VCheckbox(v_model=("clip_enabled",), label="clip plane", **_DENSE)
-    with html.Div(v_if="clip_enabled"):
-        v3.VSelect(
-            v_model=("clip_axis",),
-            label="clip axis",
-            items=("clip_items", [{"title": f"e{i + 1}", "value": i} for i in range(3)]),
-            **_DENSE,
-        )
-        v3.VSlider(v_model=("clip_position",), min=0, max=1, step=0.02, **_DENSE)
+    _note("Generate a mesh to see its statistics.", v_if="!stats.length")
+    _check("show_pinch", "Highlight gap-filled cells")
     with (
-        v3.VTable(density="compact", v_if="stats.length"),
+        v3.VTable(density="compact", v_if="stats.length", classes="mt-2"),
         html.Tbody(),
         html.Tr(v_for="row in stats", key="row.name"),
     ):
-        html.Td("{{ row.name }}")
-        html.Td("{{ row.value }}")
+        html.Td("{{ row.name }}", classes="text-medium-emphasis")
+        html.Td("{{ row.value }}", classes="text-right")
 
 
 def _sets_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _field("set_name", "set name")
-    _select("set_kind", "kind", ["face", "edge", "node"])
-    kinds = ["normal", "side", "box", "sphere", "half_space", "cad_faces", "from", "between"]
-    _select("set_type", "selector", [*kinds, "union", "intersection", "difference"])
-    _field("set_value", "value (YAML), e.g. +e3, e1_min, [1, 2]")
-    _button("Add rule set", actions["add_rule"])
-    _pick("Pick (click or drag)", "set")
-    html.Div("{{ picked_count }} picked", classes="text-body-2", v_if="picked_count")
-    _button("Add picked set", actions["add_picked"], v_if="picked_count")
-    _button("Clear picks", actions["clear_picked"], v_if="picked_count")
-    v3.VCheckbox(v_model=("auto_patches",), label="one patch per CAD face", **_DENSE)
-    with html.Div(v_for="(s, i) in sets", key="s.name", classes="d-flex align-center"):
-        v3.VIcon("mdi-square", color=("s.color",))
+    _note("Named faces, edges or nodes become boundary patches in the CGNS file.")
+    _field("set_name", "Name", "Empty = numbered automatically")
+    _select(
+        "set_kind",
+        "Contains",
+        _options(("Faces", "face"), ("Edges", "edge"), ("Nodes", "node")),
+    )
+    _heading("Select in the view")
+    _pick("Select", "set")
+    html.Span("{{ picked_count }} selected", classes="text-body-2", v_if="picked_count")
+    with html.Div(v_if="picked_count"):
+        _button("Create set", actions["add_picked"], primary=True)
+        _button("Clear", actions["clear_picked"])
+    _heading("Or select by rule")
+    _select(
+        "set_type",
+        "Rule",
+        _options(
+            ("Faces pointing along", "normal"),
+            ("Side of the grid", "side"),
+            ("Inside a box", "box"),
+            ("Inside a sphere", "sphere"),
+            ("One side of a plane", "half_space"),
+            ("On CAD faces", "cad_faces"),
+            ("Edges or nodes of a set", "from"),
+            ("Between two sets", "between"),
+            ("Union of sets", "union"),
+            ("Intersection of sets", "intersection"),
+            ("Difference of sets", "difference"),
+        ),
+    )
+    _field("set_value", "Value", "For example +e3, e1_min or [1, 2]")
+    _button("Create from rule", actions["add_rule"])
+    _check("auto_patches", "One patch per CAD face")
+    with html.Div(v_for="(s, i) in sets", key="s.name", classes="d-flex align-center mt-2"):
+        v3.VIcon("mdi-square", color=("s.color",), classes="mr-2")
         v3.VTextField(
             model_value=("s.name",),
             change=(actions["rename"], "[i, $event.target.value]"),
-            suffix=("s.kind + ' ' + s.count",),
+            suffix=("s.count",),
             density="compact",
+            variant="underlined",
             hide_details=True,
         )
         v3.VBtn(
-            icon="mdi-delete",
+            icon="mdi-delete-outline",
+            title="Delete set",
             size="x-small",
             variant="text",
             click=(actions["remove"], "['sets', i]"),
@@ -168,41 +284,57 @@ def _sets_panel(actions: dict[str, Callable[..., Any]]) -> None:
 
 
 def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _select("layout", "CGNS layout", ["structured", "unstructured", "both"])
-    _field("ghost_layers", "ghost layers", type="number")
-    _field("save_path", "save to (on the server)")
-    _button("Save", actions["save"], color="primary")
-    _button(
-        "Download CGNS",
-        "utils.download('mesh.cgns', trigger('download_cgns'), 'application/octet-stream')",
+    _select(
+        "layout",
+        "CGNS layout",
+        _options(("Structured", "structured"), ("Unstructured", "unstructured"), ("Both", "both")),
     )
-    _button(
-        "Download project",
-        "utils.download('project.yaml', trigger('download_project'), 'text/yaml')",
-    )
-    _field("project_path", "project file to open")
+    _field("ghost_layers", "Ghost layers", type="number")
+    _heading("Download")
+    _button("Mesh", DOWNLOAD_CGNS, disabled=("!stats.length",))
+    _button("Project settings", DOWNLOAD_PROJECT, disabled=("!stats.length",))
+    _heading("Save on this computer")
+    _field("save_path", "Mesh file")
+    _button("Save", actions["save"], primary=True, disabled=("!stats.length",))
+    _heading("Open a saved project")
+    _field("project_path", "Project file (.yaml)")
     _button("Open project", actions["open_project"])
 
 
-def _leaf(title: str, node: str, icon: str) -> None:
-    v3.VListItem(
+def _leaf(title: str, node: str, icon: str, done: str = "") -> None:
+    with v3.VListItem(
         title=title,
         prepend_icon=icon,
         click=f"node = '{node}'",
         active=(f"node === '{node}'",),
-    )
+        color="primary",
+    ):
+        if done:
+            with v3.Template(v_slot_append=True):
+                v3.VIcon("mdi-check-circle", color="green", size="small", v_if=done)
 
 
 @contextmanager
-def _branch(title: str, value: str, icon: str, node: str | None = None) -> Iterator[None]:
-    """A collapsible tree node; clicking it also shows the form of ``node``."""
+def _branch(title: str, value: str, icon: str) -> Iterator[None]:
+    """A tree node with children: the row shows its form, the arrow expands and collapses."""
     with v3.VListGroup(value=value):
-        with v3.Template(v_slot_activator="{ props }"):
+        with (
+            v3.Template(v_slot_activator="{ props, isOpen }"),
             v3.VListItem(
                 title=title,
                 prepend_icon=icon,
+                click=f"node = '{value}'",
+                active=(f"node === '{value}'",),
+                color="primary",
+            ),
+            v3.Template(v_slot_append=True),
+        ):
+            v3.VBtn(
+                icon=("isOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'",),
                 v_bind="props",
-                click=f"node = '{node}'" if node else "",
+                size="x-small",
+                density="compact",
+                variant="text",
             )
         yield
 
@@ -227,38 +359,36 @@ def _removable(key: str, node: str, text: str, actions: dict[str, Callable[..., 
 
 
 def _tree(actions: dict[str, Callable[..., Any]]) -> None:
-    with (
-        v3.VList(v_model_opened=("tree_open",), density="compact", nav=True),
-        _branch("Model", "model", "mdi-cube-outline"),
+    with v3.VList(
+        v_model_opened=("tree_open",), density="compact", nav=True, classes="vm-tree py-1"
     ):
-        _leaf("Geometry", "geometry", "mdi-file-import-outline")
-        _leaf("Frame", "frame", "mdi-axis-arrow")
-        with _branch("Grid", "grid", "mdi-grid", node="grid"):
-            _leaf("Cell size and partitions", "grid", "mdi-ruler")
-            with _branch("Segments", "segments", "mdi-format-line-spacing", node="segments"):
+        _leaf("Geometry", "geometry", "mdi-file-import-outline", done="model_info")
+        _leaf("Coordinate frame", "frame", "mdi-axis-arrow")
+        with _branch("Grid", "grid", "mdi-grid"):
+            with _branch("Segments", "segments", "mdi-format-line-spacing"):
                 _removable(
                     "segments",
                     "segments",
                     "x.axis + ': ' + x.type + ' ' + (x.n ? 'n=' + x.n : (x.h || x.start || ''))",
                     actions,
                 )
-            with _branch("Refinement zones", "zones", "mdi-magnify-plus-outline", node="zones"):
+            with _branch("Refinement", "zones", "mdi-magnify-plus-outline"):
                 _removable(
                     "refinement",
                     "zones",
                     "Object.keys(x.near)[0] + ', h_min ' + x.h_min",
                     actions,
                 )
-        _leaf("Meshing", "apply", "mdi-play-circle-outline")
+        _leaf("Meshing", "apply", "mdi-play-circle-outline", done="stats.length")
         _leaf("Results", "results", "mdi-chart-box-outline")
         with (
-            _branch("Sets", "sets", "mdi-select-group", node="sets"),
+            _branch("Sets", "sets", "mdi-select-group"),
             v3.VListItem(v_for="s in sets", key="s.name", click="node = 'sets'"),
         ):
             with v3.Template(v_slot_prepend=True):
                 v3.VIcon("mdi-square", color=("s.color",))
             v3.VListItemTitle("{{ s.name }} ({{ s.kind }}, {{ s.count }})")
-        _leaf("Save and open", "save", "mdi-content-save-outline")
+        _leaf("Export and projects", "save", "mdi-content-save-outline")
 
 
 def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
@@ -267,22 +397,23 @@ def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
     Args:
         actions: Server callbacks by name.
     """
-    v3.VAlert("{{ error }}", v_if="error", type="error", density="compact", classes="ma-2")
-    v3.VAlert("{{ message }}", v_if="message", type="success", density="compact", classes="ma-2")
-    _tree(actions)
-    v3.VDivider()
     forms = (
         ("geometry", "Geometry", _import_panel),
-        ("frame", "Frame", _frame_panel),
-        ("grid", "Cell size and partitions", _grid_panel),
-        ("segments", "Segment distributions", _segment_panel),
-        ("zones", "Refinement zones", _zone_panel),
+        ("frame", "Coordinate frame", _frame_panel),
+        ("grid", "Grid", _grid_panel),
+        ("segments", "Segments", _segment_panel),
+        ("zones", "Refinement", _zone_panel),
         ("apply", "Meshing", _apply_panel),
         ("results", "Results", _result_panel),
         ("sets", "Sets", _sets_panel),
-        ("save", "Save and open", _save_panel),
+        ("save", "Export and projects", _save_panel),
     )
-    for node, title, build in forms:
-        with html.Div(v_show=f"node === '{node}'", classes="pa-3"):
-            html.Div(title, classes="text-subtitle-1 font-weight-medium mb-2")
-            build(actions)
+    with html.Div(classes="d-flex flex-column", style="height:100%"):
+        with html.Div(style="flex:0 0 auto;max-height:55%;overflow-y:auto"):
+            _tree(actions)
+        v3.VDivider()
+        with html.Div(style="flex:1 1 0;overflow-y:auto"):
+            for node, title, build in forms:
+                with html.Div(v_show=f"node === '{node}'", classes="pa-4"):
+                    html.Div(title, classes="text-subtitle-1 font-weight-bold mb-3")
+                    build(actions)

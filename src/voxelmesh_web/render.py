@@ -134,7 +134,7 @@ class Scene:
     def __init__(self) -> None:
         """Create an off-screen plotter."""
         self.plotter = pv.Plotter(off_screen=True)
-        self.plotter.set_background("white")
+        self.plotter.set_background("#f3f5f7")
         self._parallel = False
         # Set when the server moves the camera, so that the browser can follow.
         self.camera_moved = False
@@ -154,11 +154,6 @@ class Scene:
         """Hide all actors."""
         for actor in self._actors.values():
             actor.visibility = False
-        self._show_colour_bar(False)
-
-    def _show_colour_bar(self, visible: bool) -> None:
-        for bar in self.plotter.scalar_bars.values():
-            bar.SetVisibility(visible)
 
     def _put(self, name: str, data: pv.DataSet, **style: Any) -> None:
         """Show ``data`` in the actor called ``name``, creating the actor on first use.
@@ -256,7 +251,6 @@ class Scene:
         if not mask.any():
             return
         data = voxel_surface(mesh, mask)
-        self._show_colour_bar(True)
         self._put(
             "mesh",
             data,
@@ -267,7 +261,7 @@ class Scene:
             # The browser view has a single headlight: keep slanted faces bright.
             ambient=0.45,
             diffuse=0.65,
-            scalar_bar_args={"vertical": True, "position_x": 0.9, "position_y": 0.25},
+            show_scalar_bar=False,
         )
         filled = np.asarray(data.cell_data["pinch"], dtype=bool)
         if pinch and filled.any():
@@ -301,6 +295,17 @@ class Scene:
         """Mark picked entities that are not yet a set."""
         if len(points):
             self._put("picked", pv.PolyData(points), color="red", point_size=12, lighting=False)
+
+    def look_along(self, direction: str) -> None:
+        """Standard views: ``"iso"``, or down the global ``"x"``, ``"y"`` or ``"z"`` axis."""
+        if direction == "iso":
+            self.plotter.view_isometric()
+        else:
+            vector = [float(direction == axis) for axis in "xyz"]
+            up = (0.0, 1.0, 0.0) if direction == "z" else (0.0, 0.0, 1.0)
+            self.plotter.view_vector(vector, viewup=up)
+        self.plotter.reset_camera()
+        self.camera_moved = True
 
     def look_at(self, frame: api.Frame | None) -> None:
         """Reset the camera; 2D meshes are seen along their normal."""

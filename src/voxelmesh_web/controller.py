@@ -50,7 +50,8 @@ def view_state() -> dict[str, Any]:
     """State keys that only concern the display."""
     return {
         "node": "geometry",
-        "tree_open": ["model", "grid", "segments", "zones", "sets"],
+        "tree_open": ["grid", "segments", "zones", "sets"],
+        "model_name": "",
         "message": "",
         "error": "",
         "model_info": "",
@@ -168,10 +169,20 @@ class Controller:
             count = f"{len(geometry.segments)} segments"
             tags = geometry.edge_tag
         self.state["model_info"] = f"{count}, extent {extent} m"
+        name = Path(str(self.state["file_path"])).name
+        self.state["model_name"] = "formula" if self.state["source"] == "implicit" else name
+        self.state["message"] = f"Loaded {self.state['model_name']}"
         self.state["face_ids"] = [int(t) for t in np.unique(tags)]
         self.state["stats"] = []
         self.preview_grid()
         self.redraw(reset_camera=True)
+
+    def view(self, direction: str) -> None:
+        """Look at the model from ``"iso"`` or along the global ``"x"``, ``"y"`` or ``"z"``."""
+        if self.scene is None:
+            return
+        self.scene.look_along(direction)
+        self._refresh()
 
     # -- frame and grid --------------------------------------------------------------------
     def preset(self, name: str) -> None:

@@ -1,0 +1,201 @@
+r"""Module: voxelmesh_web.views.shell
+
+Description: Window frame around the panels: toolbar, view controls and status bar.
+
+Author: Hui Zhang
+Contact: buaa.zhanghui@gmail.com
+Date: 2026-12-20
+Copyright: (c) 2026 Hui Zhang. All rights reserved.
+"""
+
+from collections.abc import Callable
+from typing import Any
+
+from trame.widgets import html
+from trame.widgets import vuetify3 as v3
+
+ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf"
+DOWNLOAD_CGNS = "utils.download('mesh.cgns', trigger('download_cgns'), 'application/octet-stream')"
+DOWNLOAD_PROJECT = "utils.download('project.yaml', trigger('download_project'), 'text/yaml')"
+_PICK_HINTS = (
+    "({set: 'Click or drag to select', normal: 'Click a planar face', "
+    "direction: 'Click near an edge', partition: 'Click a planar face'})[pick_mode]"
+)
+
+
+def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
+    """Title, file, meshing and export actions.
+
+    Args:
+        actions: Server callbacks by name.
+    """
+    with v3.VAppBar(density="compact", color="blue-grey-darken-4", flat=True):
+        v3.VIcon("mdi-cube-scan", classes="ml-4 mr-2")
+        html.Span("Voxel Meshes", classes="text-subtitle-1 font-weight-medium mr-4")
+        html.Span("{{ model_name }}", classes="text-body-2", style="opacity:0.75")
+        v3.VSpacer()
+        v3.VFileInput(
+            v_model=("upload", None),
+            accept=ACCEPT,
+            hide_input=True,
+            prepend_icon="mdi-folder-open-outline",
+            hide_details=True,
+            density="compact",
+            classes="flex-grow-0 mr-3",
+            title="Open a model file",
+        )
+        v3.VBtn(
+            "Generate mesh",
+            prepend_icon="mdi-play",
+            variant="flat",
+            color="light-blue-darken-2",
+            click=actions["apply"],
+            disabled=("busy || !model_info",),
+            loading=("busy",),
+            classes="mr-2",
+        )
+        with v3.VMenu():
+            with v3.Template(v_slot_activator="{ props }"):
+                v3.VBtn(
+                    "Export",
+                    prepend_icon="mdi-download",
+                    v_bind="props",
+                    disabled=("!stats.length",),
+                    classes="mr-2",
+                )
+            with v3.VList(density="compact"):
+                v3.VListItem(title="Mesh (CGNS)", click=DOWNLOAD_CGNS)
+                v3.VListItem(title="Project settings (YAML)", click=DOWNLOAD_PROJECT)
+                v3.VListItem(title="Save on this computer...", click="node = 'save'")
+
+
+def _tool(icon: str, tip: str, **extra: Any) -> None:
+    v3.VBtn(icon=icon, title=tip, size="small", variant="text", **extra)
+
+
+def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
+    """Floating buttons, clip controls, pick hint and empty state over the 3D view.
+
+    Args:
+        actions: Server callbacks by name.
+    """
+    with (
+        html.Div(style="position:absolute;top:12px;left:12px;z-index:2", v_if="model_info"),
+        v3.VCard(elevation=2, classes="d-flex align-center pa-1"),
+    ):
+        _tool("mdi-fit-to-screen-outline", "Fit (isometric)", click=(actions["view"], "['iso']"))
+        for axis in "xyz":
+            v3.VBtn(
+                axis.upper(),
+                title=f"Look along {axis.upper()}",
+                size="small",
+                variant="text",
+                min_width=32,
+                v_if="dimension == 3",
+                click=(actions["view"], f"['{axis}']"),
+            )
+        v3.VDivider(vertical=True, classes="mx-1")
+        _tool(
+            "mdi-vector-polyline",
+            "Show the CAD outline over the mesh",
+            click="show_overlay = !show_overlay",
+            color=("show_overlay ? 'primary' : undefined",),
+        )
+        _tool(
+            "mdi-content-cut",
+            "Cut the mesh open",
+            v_if="dimension == 3",
+            disabled=("!stats.length",),
+            click="clip_enabled = !clip_enabled",
+            color=("clip_enabled ? 'primary' : undefined",),
+        )
+    with (
+        html.Div(
+            style="position:absolute;top:66px;left:12px;z-index:2;width:240px",
+            v_if="clip_enabled && stats.length && dimension == 3",
+        ),
+        v3.VCard(elevation=2, classes="pa-3"),
+    ):
+        with v3.VBtnToggle(
+            v_model=("clip_axis",), mandatory=True, density="compact", color="primary"
+        ):
+            for index, name in enumerate(("e1", "e2", "e3")):
+                v3.VBtn(name, value=(str(index),), size="small")
+        v3.VSlider(
+            v_model=("clip_position",),
+            min=0,
+            max=1,
+            step=0.02,
+            density="compact",
+            hide_details=True,
+        )
+    with html.Div(
+        style="position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:2",
+        v_if="pick_mode",
+    ):
+        v3.VChip(
+            "{{ " + _PICK_HINTS + " }}",
+            color="primary",
+            variant="flat",
+            closable=True,
+            click_close="pick_mode = ''",
+        )
+    with html.Div(
+        v_if="!model_info",
+        style="position:absolute;inset:0;z-index:1;pointer-events:none",
+        classes="d-flex flex-column align-center justify-center text-medium-emphasis",
+    ):
+        v3.VIcon("mdi-cube-outline", size=64, classes="mb-3")
+        html.Div("Open a model to start", classes="text-h6")
+        html.Div("STEP, IGES, BREP, STL, OBJ or 3MF", classes="text-body-2")
+    _build_legend()
+
+
+def _build_legend() -> None:
+    """Colour scale of the inside fraction.
+
+    Drawn by the page: the VTK colour bar is not redrawn reliably in the browser view.
+    """
+    # Samples of the viridis map used by the mesh, top (1) to bottom (0).
+    colors = "#fde725, #5ec962, #21918c, #3b528b, #440154"
+    with (
+        html.Div(style="position:absolute;right:12px;bottom:12px;z-index:2", v_if="stats.length"),
+        v3.VCard(elevation=2, classes="pa-3 text-caption"),
+    ):
+        html.Div("Inside fraction", classes="mb-2")
+        with html.Div(classes="d-flex justify-center", style="height:140px"):
+            html.Div(style=f"width:14px;background:linear-gradient({colors})")
+            with html.Div(classes="d-flex flex-column justify-space-between ml-2"):
+                for text in ("1.0", "0.5", "0.0"):
+                    html.Span(text)
+
+
+def build_status_bar() -> None:
+    """Latest message, mesh size, surface check and progress; errors pop up above it."""
+    with v3.VFooter(app=True, height=30, classes="px-4 text-caption border-t"):
+        html.Span("{{ message || (model_info ? 'Ready' : 'No model loaded') }}")
+        v3.VProgressLinear(
+            v_model=("progress",),
+            v_if="busy",
+            color="primary",
+            style="max-width:200px",
+            classes="ml-4",
+        )
+        v3.VSpacer()
+        html.Span("{{ model_info }}", classes="mr-4")
+        v3.VChip(
+            "{{ watertight }}",
+            v_if="watertight",
+            size="x-small",
+            color=("watertight === 'not watertight' ? 'red' : 'green'",),
+        )
+    with v3.VSnackbar(
+        model_value=("error !== ''",),
+        color="red-darken-2",
+        timeout=-1,
+        location="bottom",
+        multi_line=True,
+    ):
+        html.Span("{{ error }}")
+        with v3.Template(v_slot_actions=True):
+            v3.VBtn("Close", click="error = ''", variant="text")

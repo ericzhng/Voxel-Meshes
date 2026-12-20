@@ -14,7 +14,8 @@ from typing import Any
 
 from trame.app import get_server
 from trame.app.file_upload import ClientFile
-from trame.ui.vuetify3 import SinglePageWithDrawerLayout
+from trame.ui.vuetify3 import VAppLayout
+from trame.widgets import client, html
 from trame.widgets import vtk as vtk_widgets
 from trame.widgets import vuetify3 as v3
 
@@ -23,7 +24,12 @@ from voxelmesh_web import picking
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.render import Scene
 from voxelmesh_web.state import default_state
-from voxelmesh_web.views import build_drawer
+from voxelmesh_web.views import (
+    build_drawer,
+    build_status_bar,
+    build_toolbar,
+    build_view_tools,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -40,6 +46,12 @@ _MOVE_CONTROLS = [
     *_COMMON_CONTROLS,
 ]
 _SELECT_CONTROLS = [{"button": 1, "action": "Select"}, *_COMMON_CONTROLS]
+# Vuetify indents tree levels far more than a narrow panel can afford.
+_STYLE = """
+.vm-tree .v-list-group__items .v-list-item { padding-inline-start: 28px !important; }
+.vm-tree .v-list-item__spacer { width: 12px !important; }
+.vm-tree .v-list-item { min-height: 32px !important; }
+"""
 _DISPLAY_KEYS = ("clip_enabled", "clip_axis", "clip_position", "show_overlay", "show_pinch")
 _FORM_KEYS = (
     "normal",
@@ -127,6 +139,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
         with state:
             state.busy, state.error, state.progress = True, "", 0
+            state.message = "Generating the mesh..."
         try:
             job = session.prepare()
             result = await loop.run_in_executor(
@@ -134,12 +147,13 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             )
             with state:
                 session.finish(result)
-                state.message = f"{result.mesh.n_cells:,} cells"
+                state.message = f"Mesh ready: {result.mesh.n_cells:,} cells"
                 state.node = "results"
         except (OSError, ValueError) as exc:
             _log.warning("%s", exc)
             with state:
                 state.error = str(exc)
+                state.message = "Meshing failed"
         finally:
             with state:
                 state.busy = False
@@ -171,6 +185,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "rename": guarded(session.rename_set),
         "save": guarded(session.save),
         "open_project": guarded(lambda: session.open_project(state.project_path)),
+        "view": guarded(session.view),
     }
 
     @state.change("upload")
@@ -185,6 +200,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             return
 
         def update() -> None:
+            if session.result is not None:
+                state.message = "Settings changed: generate the mesh again"
             session.result = None
             state.stats = []
             session.preview_grid()
@@ -206,6 +223,10 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     @state.change(*_DISPLAY_KEYS)
     def on_display(**_: Any) -> None:
         session.guard(session.redraw)
+
+    @state.change("node")
+    def on_node(**_: Any) -> None:
+        state.pick_mode = ""  # picking belongs to the form that started it
 
     @state.change("auto_patches")
     def on_patches(**_: Any) -> None:
@@ -236,18 +257,16 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
                 state.error = str(exc)
             return None
 
-    with SinglePageWithDrawerLayout(server, width=380) as layout:
-        layout.title.set_text("Voxel Meshes")
-        with layout.toolbar:
-            v3.VSpacer()
-            v3.VChip("picking: {{ pick_mode }}", v_if="pick_mode", color="primary")
-            v3.VBtn(icon="mdi-crop-free", click=ctrl.view_reset_camera)
-        with layout.drawer:
+    with VAppLayout(server) as page, page.root:
+        client.Style(_STYLE)
+        build_toolbar(actions)
+        with v3.VNavigationDrawer(permanent=True, width=340):
             build_drawer(actions)
         with (
-            layout.content,
-            v3.VContainer(fluid=True, classes="pa-0 fill-height"),
+            v3.VMain(),
+            html.Div(style="position:relative;width:100%;height:calc(100vh - 78px)"),
         ):
+            build_view_tools(actions)
             view["view"] = vtk_widgets.VtkLocalView(
                 scene.plotter.render_window,
                 interactor_settings=("pick_mode ? select_controls : move_controls",),
@@ -256,6 +275,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             )
             ctrl.view_reset_camera = view["view"].reset_camera
             ctrl.view_update = view["view"].update
+        build_status_bar()
 
     return server, session
 
