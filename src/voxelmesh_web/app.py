@@ -23,7 +23,7 @@ from voxelmesh import api
 from voxelmesh_web import picking
 from voxelmesh_web.controller import VIEW_KEYS, Controller
 from voxelmesh_web.render import Scene
-from voxelmesh_web.state import default_state
+from voxelmesh_web.state import MESH_TYPES, default_state
 from voxelmesh_web.views import (
     build_drawer,
     build_project_dialogs,
@@ -236,6 +236,10 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     @state.change(*default_state(), *VIEW_KEYS)
     def on_settings(**_: Any) -> None:
         session.check_unsaved()
+
+    @state.change("mesh_type")
+    def on_mesh_type(mesh_type: str, **_: Any) -> None:
+        state.source, state.dimension = MESH_TYPES[mesh_type]
 
     @state.change("upload")
     def on_upload(upload: Any = None, **_: Any) -> None:

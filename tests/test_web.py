@@ -23,7 +23,7 @@ from voxelmesh_web import picking, project
 from voxelmesh_web.app import create_server
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.render import Scene, set_data, voxel_surface
-from voxelmesh_web.state import default_state, job_from_state, state_from_job
+from voxelmesh_web.state import MESH_TYPES, default_state, job_from_state, state_from_job
 
 pytestmark = pytest.mark.web
 
@@ -69,6 +69,13 @@ def test_state_to_job_and_back() -> None:
     state["normal"] = "0, 0"
     with pytest.raises(ValueError, match="normal"):
         job_from_state(state)
+
+
+def test_mesh_type_round_trip() -> None:
+    for mesh_type, (source, dimension) in MESH_TYPES.items():
+        state = default_state()
+        state.update(mesh_type=mesh_type, source=source, dimension=dimension, file_path="a.step")
+        assert state_from_job(job_from_state(state))["mesh_type"] == mesh_type
 
 
 def test_load_preview_apply_sets_save(tmp_path: Path) -> None:

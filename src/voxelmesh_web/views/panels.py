@@ -97,14 +97,13 @@ def _advanced(title: str = "Advanced") -> Iterator[None]:
 
 def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _select(
-        "source",
-        "Geometry from",
-        _options(("CAD or mesh file", "file"), ("Formula (2D only)", "implicit")),
-    )
-    _select(
-        "dimension",
+        "mesh_type",
         "Mesh type",
-        _options(("3D volume (hexahedra)", 3), ("2D area (quads)", 2)),
+        _options(
+            ("3D volume (hexahedra)", "volume"),
+            ("2D area from CAD (quads)", "area_cad"),
+            ("2D area from a formula (quads)", "area_formula"),
+        ),
     )
     with html.Div(v_if="source === 'file'"):
         v3.VFileInput(
@@ -114,6 +113,13 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
             hide_details=True,
             **_DENSE,
         )
+        with html.Div(v_if="file_path", classes="text-body-2 mb-3"):
+            html.Div("File: {{ file_path.split(/[\\\\/]/).pop() }}", classes="font-weight-medium")
+            html.Div(
+                "Path: {{ file_path }}",
+                classes="text-medium-emphasis",
+                style="word-break:break-all",
+            )
         _select("units", "File units (STL, OBJ, BREP)", ["mm", "m", "cm", "um", "inch", "ft"])
         with html.Div(v_if="dimension == 2"):
             _field("cad_face", "Face number", "Only needed if the file has several faces")
@@ -122,7 +128,6 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 _field("slice_point", "Point on the plane (m)")
                 _field("slice_normal", "Plane normal")
         with _advanced():
-            _field("file_path", "File path on this computer")
             _field("chord_tolerance", "CAD chord tolerance (m)", "Empty = automatic")
             _select(
                 "leaky",

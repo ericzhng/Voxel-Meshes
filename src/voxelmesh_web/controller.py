@@ -32,6 +32,7 @@ PRESETS = {
     "ZX": ("0, 1, 0", "0, 0, 1"),
 }
 _GEOMETRY_KEYS = (
+    "mesh_type",
     "source",
     "file_path",
     "units",
@@ -168,6 +169,8 @@ class Controller:
         target.write_bytes(content)
         self.state["file_path"] = str(target)
         self.state["source"] = "file"
+        if self.state["mesh_type"] == "area_formula":
+            self.state["mesh_type"] = "area_cad"
         self.load()
 
     def load(self) -> None:

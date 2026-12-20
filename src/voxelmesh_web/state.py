@@ -19,6 +19,7 @@ AXES = ("e1", "e2", "e3")
 def default_state() -> dict[str, Any]:
     """Initial values of every job-related UI state key. Numbers are form strings."""
     return {
+        "mesh_type": "volume",
         "source": "file",
         "file_path": "",
         "units": "mm",
@@ -50,6 +51,13 @@ def default_state() -> dict[str, Any]:
         "auto_patches": False,
         "sets": [],
     }
+
+
+MESH_TYPES: dict[str, tuple[str, int]] = {
+    "volume": ("file", 3),
+    "area_cad": ("file", 2),
+    "area_formula": ("implicit", 2),
+}
 
 
 def parse_numbers(text: Any, count: int | None = None, label: str = "value") -> list[float]:
@@ -187,8 +195,11 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         refinement=grid["refinement"],
         sets=[{**s, "count": 0} for s in data["sets"]],
     )
+    if source["dimension"] == 2:
+        state["mesh_type"] = "area_cad"
     if source["implicit"]:
         state.update(
+            mesh_type="area_formula",
             source="implicit",
             implicit_f=source["implicit"]["f"],
             implicit_window=_join(source["implicit"]["window"]),
