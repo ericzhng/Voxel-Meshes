@@ -25,7 +25,7 @@ from voxelmesh.geometry.implicit import TAG_NAMES, implicit_loops
 from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.section import region_from_planar_surface, slice_surface
-from voxelmesh.geometry.validate import require_closed
+from voxelmesh.geometry.validate import check_surface, require_closed
 from voxelmesh.grid import RectilinearGrid, build_grid
 from voxelmesh.grid.refinement import Zone
 from voxelmesh.io import load_surface
@@ -38,6 +38,7 @@ from voxelmesh.sets import NamedSet, resolve_sets
 from voxelmesh.stats import mesh_statistics
 from voxelmesh.voxelize import fraction_3d
 from voxelmesh.voxelize.fraction2d import fraction_2d
+from voxelmesh.voxelize.winding import fraction_winding
 
 _log = logging.getLogger(__name__)
 
@@ -106,6 +107,13 @@ def load_geometry(job: MeshJob) -> Geometry:
         )
     surface = load_surface(spec.path, spec.units, spec.chord_tolerance)
     if spec.dimension == 3:
+        if job.voxelize.leaky == "winding":
+            report = check_surface(surface)
+            if not report.watertight:
+                if not report.oriented:
+                    raise ValueError("the winding fallback needs a consistently oriented surface")
+                _log.warning("%d open edge(s): using the winding number", report.open_edges)
+                return surface
         return require_closed(surface)
     if spec.slice is not None:
         return slice_surface(require_closed(surface), spec.slice.point, spec.slice.normal)
@@ -197,7 +205,9 @@ def _fractions(
     if isinstance(geometry, TriSurface):
         x, y, z = grid.nodes
         k = job.voxelize.samples_per_axis
-        fraction = fraction_3d(local, geometry.triangles, x, y, z, k=k)
+        leaky = job.voxelize.leaky == "winding" and not check_surface(geometry).watertight
+        kernel = fraction_winding if leaky else fraction_3d
+        fraction = kernel(local, geometry.triangles, x, y, z, k=k)
         reference = geometry.exact_volume or geometry.volume()
         return local[geometry.triangles], geometry.face_tag, reference, fraction
     x, y = grid.nodes

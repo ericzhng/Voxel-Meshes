@@ -44,6 +44,7 @@ def default_state() -> dict[str, Any]:
         "samples": 4,
         "pinch": "fill",
         "min_component": 0,
+        "leaky": "error",
         "layout": "structured",
         "ghost_layers": 0,
         "auto_patches": False,
@@ -141,6 +142,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
                 "samples_per_axis": int(state["samples"]),
                 "pinch": state["pinch"],
                 "min_component_cells": int(state["min_component"] or 0),
+                "leaky": state["leaky"],
             },
             "sets": [
                 {"name": s["name"], "kind": s["kind"], "select": s["select"]} for s in state["sets"]
@@ -178,6 +180,7 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         samples=voxel["samples_per_axis"],
         pinch=voxel["pinch"],
         min_component=voxel["min_component_cells"],
+        leaky=voxel["leaky"],
         layout=data["output"]["layout"],
         ghost_layers=data["output"]["ghost_layers"],
         auto_patches=data["output"]["auto_patches"],

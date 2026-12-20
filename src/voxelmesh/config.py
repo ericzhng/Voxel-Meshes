@@ -156,12 +156,21 @@ class GridSpec:
 
 @dataclass
 class VoxelizeSpec:
-    """Classification and cleanup settings."""
+    """Classification and cleanup settings.
+
+    Attributes:
+        threshold: A cell is kept when its inside fraction is at least this.
+        samples_per_axis: Rays per cell and cross axis (samples per axis for ``winding``).
+        pinch: ``fill``, ``remove`` or ``report``.
+        min_component_cells: Drop smaller face-connected components.
+        leaky: 3D surfaces with holes: ``error`` or the slower ``winding`` number fallback.
+    """
 
     threshold: float = 0.5
     samples_per_axis: int = 4
     pinch: str = "fill"
     min_component_cells: int = 0
+    leaky: str = "error"
 
 
 @dataclass
@@ -230,6 +239,8 @@ class MeshJob:
             raise ValueError("voxelize.samples_per_axis must be >= 1")
         if v.pinch not in ("fill", "remove", "report"):
             raise ValueError("voxelize.pinch must be fill, remove or report")
+        if v.leaky not in ("error", "winding"):
+            raise ValueError("voxelize.leaky must be error or winding")
         names = [rule.name for rule in self.sets]
         if len(set(names)) != len(names):
             raise ValueError("set names must be unique")

@@ -51,6 +51,7 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
         _field("file_path", "file path")
         _select("units", "units (STL, OBJ, BREP)", ["mm", "m", "cm", "um", "inch", "ft"])
         _field("chord_tolerance", "CAD chord tolerance (m)")
+        _select("leaky", "surfaces with holes", ["error", "winding"], v_if="dimension == 3")
         with html.Div(v_if="dimension == 2"):
             _field("cad_face", "planar CAD face id")
             v3.VCheckbox(v_model=("slice_enabled",), label="slice a 3D body", **_DENSE)

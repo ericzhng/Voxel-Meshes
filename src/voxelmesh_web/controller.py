@@ -34,6 +34,7 @@ _GEOMETRY_KEYS = (
     "source",
     "file_path",
     "units",
+    "leaky",
     "dimension",
     "cad_face",
     "chord_tolerance",

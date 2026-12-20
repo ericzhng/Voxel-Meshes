@@ -11,10 +11,25 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 from voxelmesh.mesh.pinch import count_pinches
 from voxelmesh.mesh.topology import boundary_faces, count_components
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
+
+
+def _max_aspect(mask: NDArray[np.bool_], sizes: list[NDArray[np.float64]]) -> float:
+    """Largest ratio of edge lengths over the kept cells, one slab of the first axis at a time."""
+    rest = sizes[1:]
+    largest, smallest = rest[0], rest[0]
+    for s in rest[1:]:
+        largest = np.maximum.outer(largest, s)
+        smallest = np.minimum.outer(smallest, s)
+    aspect = 0.0
+    for i, first in enumerate(sizes[0]):
+        ratio = np.maximum(largest, first) / np.minimum(smallest, first)
+        aspect = max(aspect, float(np.max(ratio, where=mask[i], initial=0.0)))
+    return aspect
 
 
 def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> dict[str, Any]:
@@ -34,11 +49,7 @@ def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> di
         np.flatnonzero(mesh.cell_mask.any(axis=tuple(b for b in range(grid.dimension) if b != a)))
         for a in range(grid.dimension)
     ]
-    aspect = 0.0
-    if mesh.n_cells:
-        cells = np.argwhere(mesh.cell_mask)
-        lengths = np.stack([s[cells[:, a]] for a, s in enumerate(sizes)], axis=1)
-        aspect = float(np.max(lengths.max(axis=1) / lengths.min(axis=1)))
+    aspect = _max_aspect(mesh.cell_mask, sizes)
     grading = [
         float(max(np.max(s[1:] / s[:-1]), np.max(s[:-1] / s[1:]))) if len(s) > 1 else 1.0
         for s in sizes
