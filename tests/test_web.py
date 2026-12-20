@@ -22,7 +22,7 @@ from voxelmesh.io.stl import write_stl
 from voxelmesh_web import picking
 from voxelmesh_web.app import create_server
 from voxelmesh_web.controller import Controller
-from voxelmesh_web.render import voxel_surface
+from voxelmesh_web.render import Scene, set_data, voxel_surface
 from voxelmesh_web.state import default_state, job_from_state, state_from_job
 
 pytestmark = pytest.mark.web
@@ -198,3 +198,39 @@ def test_browser_camera_picks_like_the_server_camera(tmp_path: Path) -> None:
     session.state["pick_mode"] = "set"
     session.box_selection([0, 400, 0, 400], camera, (400, 400))
     assert session.state["picked_count"] == 12
+
+
+def test_standard_views_and_model_name(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.scene = Scene()
+    session.load()
+    assert session.state["model_name"] == "box.stl"
+    session.view("x")
+    np.testing.assert_allclose(session.scene.camera.direction, [-1, 0, 0], atol=1e-9)
+    session.view("z")
+    np.testing.assert_allclose(session.scene.camera.direction, [0, 0, -1], atol=1e-9)
+
+
+def test_set_highlight_is_cut_with_the_mesh(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.apply()
+    session.state.update(set_name="top", set_type="normal", set_value="+e3")
+    session.add_rule_set()
+    assert session.result is not None
+    mesh, top = session.result.mesh, session.result.sets[0]
+    assert set_data(mesh, top).n_cells == 12
+    half = set_data(mesh, top, (0, 0.02))
+    assert half.n_cells == 6
+    assert half.bounds[1] == pytest.approx(0.02)
+
+
+def test_scene_reuses_its_actors(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.scene = Scene()
+    session.apply()
+    actors = session.scene.plotter.renderer.actors
+    first = actors["mesh"]
+    session.state.update(clip_enabled=True, clip_axis=0, clip_position=0.5)
+    session.redraw()
+    assert actors["mesh"] is first
+    assert first.mapper.dataset.bounds[1] == pytest.approx(0.02)
