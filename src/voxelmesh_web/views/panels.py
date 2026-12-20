@@ -1,6 +1,6 @@
 r"""Module: voxelmesh_web.views.panels
 
-Description: Import, frame, grid, apply, result, sets and save panels.
+Description: Model tree and the property form of the selected node.
 
 Author: Hui Zhang
 Contact: buaa.zhanghui@gmail.com
@@ -8,7 +8,8 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from trame.widgets import html
@@ -27,12 +28,6 @@ def _select(key: str, label: str, items: list[Any], **extra: Any) -> None:
 
 def _button(label: str, click: Any, **extra: Any) -> None:
     v3.VBtn(label, click=click, size="small", classes="mr-2 mb-2", **extra)
-
-
-def _panel(title: str) -> Any:
-    with v3.VExpansionPanel():
-        v3.VExpansionPanelTitle(title)
-        return v3.VExpansionPanelText()
 
 
 def _pick(label: str, mode: str) -> None:
@@ -87,7 +82,12 @@ def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
     for axis in ("e1", "e2", "e3"):
         _field(f"bp_{axis}", f"partitions on {axis} (local m)", v_if=f"dimension >= {axis[1]}")
     _pick("Snap partition to face", "partition")
-    html.Div("Segment distributions (in order along each axis)", classes="text-subtitle-2")
+    html.Div("{{ estimate }}", classes="text-body-2")
+    html.Div(v_html=("plot_svg",))
+
+
+def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
+    html.Div("Segments are applied in order along each axis.", classes="text-body-2 mb-2")
     _select("seg_axis", "axis", ["e1", "e2", "e3"])
     _select("seg_type", "type", ["uniform", "end_spacing", "size_function"])
     _field("seg_n", "cells n")
@@ -97,29 +97,15 @@ def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _field("seg_expr", "relative size h(s)", v_if="seg_type === 'size_function'")
     _field("seg_href", "reference size (m)", v_if="seg_type === 'size_function'")
     _button("Add segment", actions["add_segment"])
-    with html.Div(v_for="(s, i) in segments", key="i"):
-        v3.VChip(
-            "{{ s.axis }} {{ s.type }} {{ s.h || '' }} {{ s.start || '' }} {{ s.end || '' }}",
-            closable=True,
-            size="small",
-            click_close=(actions["remove"], "['segments', i]"),
-        )
-    html.Div("Refinement zones", classes="text-subtitle-2")
+
+
+def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _select("zone_kind", "near", ["plane", "box", "cad_faces"])
     _field("zone_value", "YAML, e.g. {axis: e1, coordinate: 0} or [3, 4]")
     _field("zone_h_min", "h_min (m)")
     _field("zone_d_min", "d_min (m)")
     _field("zone_d_max", "d_max (m)")
     _button("Add zone", actions["add_zone"])
-    with html.Div(v_for="(z, i) in refinement", key="i"):
-        v3.VChip(
-            "{{ Object.keys(z.near)[0] }} h_min {{ z.h_min }}",
-            closable=True,
-            size="small",
-            click_close=(actions["remove"], "['refinement', i]"),
-        )
-    html.Div("{{ estimate }}", classes="text-body-2")
-    html.Div(v_html=("plot_svg",))
 
 
 def _apply_panel(actions: dict[str, Callable[..., Any]]) -> None:
@@ -198,24 +184,105 @@ def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _button("Open project", actions["open_project"])
 
 
+def _leaf(title: str, node: str, icon: str) -> None:
+    v3.VListItem(
+        title=title,
+        prepend_icon=icon,
+        click=f"node = '{node}'",
+        active=(f"node === '{node}'",),
+    )
+
+
+@contextmanager
+def _branch(title: str, value: str, icon: str, node: str | None = None) -> Iterator[None]:
+    """A collapsible tree node; clicking it also shows the form of ``node``."""
+    with v3.VListGroup(value=value):
+        with v3.Template(v_slot_activator="{ props }"):
+            v3.VListItem(
+                title=title,
+                prepend_icon=icon,
+                v_bind="props",
+                click=f"node = '{node}'" if node else "",
+            )
+        yield
+
+
+def _removable(key: str, node: str, text: str, actions: dict[str, Callable[..., Any]]) -> None:
+    """One leaf per entry of the list state ``key``, with a delete button."""
+    with (
+        v3.VListItem(
+            v_for=f"(x, i) in {key}",
+            key=f"'{key}' + i",
+            title=(text,),
+            click=f"node = '{node}'",
+        ),
+        v3.Template(v_slot_append=True),
+    ):
+        v3.VBtn(
+            icon="mdi-close",
+            size="x-small",
+            variant="text",
+            click_stop=(actions["remove"], f"['{key}', i]"),
+        )
+
+
+def _tree(actions: dict[str, Callable[..., Any]]) -> None:
+    with (
+        v3.VList(v_model_opened=("tree_open",), density="compact", nav=True),
+        _branch("Model", "model", "mdi-cube-outline"),
+    ):
+        _leaf("Geometry", "geometry", "mdi-file-import-outline")
+        _leaf("Frame", "frame", "mdi-axis-arrow")
+        with _branch("Grid", "grid", "mdi-grid", node="grid"):
+            _leaf("Cell size and partitions", "grid", "mdi-ruler")
+            with _branch("Segments", "segments", "mdi-format-line-spacing", node="segments"):
+                _removable(
+                    "segments",
+                    "segments",
+                    "x.axis + ': ' + x.type + ' ' + (x.n ? 'n=' + x.n : (x.h || x.start || ''))",
+                    actions,
+                )
+            with _branch("Refinement zones", "zones", "mdi-magnify-plus-outline", node="zones"):
+                _removable(
+                    "refinement",
+                    "zones",
+                    "Object.keys(x.near)[0] + ', h_min ' + x.h_min",
+                    actions,
+                )
+        _leaf("Meshing", "apply", "mdi-play-circle-outline")
+        _leaf("Results", "results", "mdi-chart-box-outline")
+        with (
+            _branch("Sets", "sets", "mdi-select-group", node="sets"),
+            v3.VListItem(v_for="s in sets", key="s.name", click="node = 'sets'"),
+        ):
+            with v3.Template(v_slot_prepend=True):
+                v3.VIcon("mdi-square", color=("s.color",))
+            v3.VListItemTitle("{{ s.name }} ({{ s.kind }}, {{ s.count }})")
+        _leaf("Save and open", "save", "mdi-content-save-outline")
+
+
 def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
-    """Create the side panels.
+    """Create the model tree and, below it, the form of the selected node.
 
     Args:
         actions: Server callbacks by name.
     """
     v3.VAlert("{{ error }}", v_if="error", type="error", density="compact", classes="ma-2")
     v3.VAlert("{{ message }}", v_if="message", type="success", density="compact", classes="ma-2")
-    panels = (
-        ("1. Import", _import_panel),
-        ("2. Frame", _frame_panel),
-        ("3. Grid", _grid_panel),
-        ("4. Apply", _apply_panel),
-        ("5. Result", _result_panel),
-        ("6. Sets", _sets_panel),
-        ("7. Save", _save_panel),
+    _tree(actions)
+    v3.VDivider()
+    forms = (
+        ("geometry", "Geometry", _import_panel),
+        ("frame", "Frame", _frame_panel),
+        ("grid", "Cell size and partitions", _grid_panel),
+        ("segments", "Segment distributions", _segment_panel),
+        ("zones", "Refinement zones", _zone_panel),
+        ("apply", "Meshing", _apply_panel),
+        ("results", "Results", _result_panel),
+        ("sets", "Sets", _sets_panel),
+        ("save", "Save and open", _save_panel),
     )
-    with v3.VExpansionPanels(v_model=("panel", 0)):
-        for title, build in panels:
-            with _panel(title):
-                build(actions)
+    for node, title, build in forms:
+        with html.Div(v_show=f"node === '{node}'", classes="pa-3"):
+            html.Div(title, classes="text-subtitle-1 font-weight-medium mb-2")
+            build(actions)

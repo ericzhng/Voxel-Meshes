@@ -49,7 +49,8 @@ _GEOMETRY_KEYS = (
 def view_state() -> dict[str, Any]:
     """State keys that only concern the display."""
     return {
-        "panel": 0,
+        "node": "geometry",
+        "tree_open": ["model", "grid", "segments", "zones", "sets"],
         "message": "",
         "error": "",
         "model_info": "",

@@ -1,6 +1,6 @@
 r"""Module: voxelmesh_web.views
 
-Description: Vuetify panels.
+Description: Vuetify model tree and property forms.
 
 Author: Hui Zhang
 Contact: buaa.zhanghui@gmail.com

@@ -135,7 +135,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             with state:
                 session.finish(result)
                 state.message = f"{result.mesh.n_cells:,} cells"
-                state.panel = 4
+                state.node = "results"
         except (OSError, ValueError) as exc:
             _log.warning("%s", exc)
             with state:

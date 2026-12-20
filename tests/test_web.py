@@ -165,4 +165,4 @@ def test_2d_session() -> None:
 
 def test_server_builds() -> None:
     _, session = create_server("voxelmesh-test")
-    assert session.state["panel"] == 0
+    assert session.state["node"] == "geometry"
