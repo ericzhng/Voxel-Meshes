@@ -66,13 +66,45 @@ def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) ->
     return data
 
 
-def set_data(mesh: api.VoxelMesh, item: api.NamedSet) -> pv.DataSet:
-    """Highlight geometry of one named set."""
+def _visible(
+    mesh: api.VoxelMesh, points: NDArray[np.float64], below: tuple[int, float] | None
+) -> NDArray[np.bool_]:
+    """Which global points are not above the local coordinate ``below``."""
+    if below is None:
+        return np.ones(len(points), dtype=bool)
+    axis, limit = below
+    local = mesh.frame.to_local(points)[:, axis]
+    return np.asarray(local <= limit + 1e-9 * np.ptp(mesh.grid.nodes[axis]), dtype=bool)
+
+
+def _clip_limit(mesh: api.VoxelMesh, clip: tuple[int, float]) -> float:
+    """Upper face (local, m) of the cells that stay visible under a clip ``(axis, position)``."""
+    axis, position = clip
+    nodes = mesh.grid.nodes[axis]
+    cut = nodes[0] + position * (nodes[-1] - nodes[0])
+    # Every cell that starts below the cut is kept whole.
+    return float(nodes[int(np.count_nonzero(nodes[:-1] < cut))])
+
+
+def set_data(
+    mesh: api.VoxelMesh, item: api.NamedSet, below: tuple[int, float] | None = None
+) -> pv.DataSet:
+    """Highlight geometry of one named set.
+
+    Args:
+        mesh: The mesh.
+        item: The set.
+        below: Optional ``(axis, local coordinate in m)``; entities centred above it are left out.
+
+    Returns:
+        Points, lines or quads in global coordinates.
+    """
     faces = api.boundary_faces(mesh.cell_mask)
     if item.kind == "node":
         shape = tuple(n + 1 for n in mesh.grid.shape)
         ijk = np.stack(np.unravel_index(item.ids, shape), axis=1)
-        return pv.PolyData(mesh.node_points(ijk))
+        points = mesh.node_points(ijk)
+        return pv.PolyData(points[_visible(mesh, points, below)])
     if item.kind == "edge":
         edges, _ = api.face_edges(faces, mesh.grid.shape)
         corners = edges.node_indices()[item.ids]
@@ -80,8 +112,16 @@ def set_data(mesh: api.VoxelMesh, item: api.NamedSet) -> pv.DataSet:
         corners = faces.node_indices()[item.ids]
     size = corners.shape[1]
     points = mesh.node_points(corners.reshape(-1, mesh.dimension))
+    centres = points.reshape(len(corners), size, -1).mean(axis=1)
+    points = points.reshape(len(corners), size, -1)[_visible(mesh, centres, below)].reshape(-1, 3)
+    if size == 4:
+        quads = points.reshape(-1, 4, 3)
+        normals = np.cross(quads[:, 2] - quads[:, 0], quads[:, 3] - quads[:, 1])
+        normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        lift = 0.02 * min(float(mesh.grid.sizes(a).min()) for a in range(mesh.dimension))
+        points = (quads + lift * normals[:, None, :]).reshape(-1, 3)
     cells = np.column_stack(
-        [np.full(len(corners), size), np.arange(len(points)).reshape(-1, size)]
+        [np.full(len(points) // size, size), np.arange(len(points)).reshape(-1, size)]
     ).ravel()
     if size == 2:
         return pv.PolyData(points, lines=cells)
@@ -98,6 +138,7 @@ class Scene:
         self._parallel = False
         # Set when the server moves the camera, so that the browser can follow.
         self.camera_moved = False
+        self._actors: dict[str, Any] = {}
 
     @property
     def camera(self) -> Any:
@@ -110,22 +151,48 @@ class Scene:
         return int(width), int(height)
 
     def clear(self) -> None:
-        """Remove all actors."""
-        self.plotter.clear()
+        """Hide all actors."""
+        for actor in self._actors.values():
+            actor.visibility = False
+        self._show_colour_bar(False)
+
+    def _show_colour_bar(self, visible: bool) -> None:
+        for bar in self.plotter.scalar_bars.values():
+            bar.SetVisibility(visible)
+
+    def _put(self, name: str, data: pv.DataSet, **style: Any) -> None:
+        """Show ``data`` in the actor called ``name``, creating the actor on first use.
+
+        Actors are updated rather than replaced: the browser view knows VTK objects by their
+        memory address, so a new object at the address of a deleted one inherits stale state.
+        The style of a name must therefore not change.
+        """
+        if "scalars" in style:
+            data.set_active_scalars(style["scalars"])
+        actor = self._actors.get(name)
+        if actor is None:
+            self._actors[name] = self.plotter.add_mesh(data, name=name, reset_camera=False, **style)
+            return
+        actor.mapper.dataset.copy_from(data)
+        if "scalars" in style:
+            actor.mapper.dataset.set_active_scalars(style["scalars"])
+            if "clim" not in style:
+                actor.mapper.scalar_range = actor.mapper.dataset.get_data_range(style["scalars"])
+        actor.visibility = True
 
     def show_geometry(self, geometry: api.Geometry, overlay: bool = False) -> None:
         """Model coloured by CAD face, or as a faint wireframe over the result."""
         data = geometry_data(geometry)
         if overlay:
-            self.plotter.add_mesh(data, style="wireframe", color="gray", opacity=0.4, name="geom")
+            self._put("outline", data, style="wireframe", color="gray", opacity=0.4)
         else:
-            self.plotter.add_mesh(
+            self._put(
+                "geom",
                 data,
                 scalars="tag",
                 cmap="tab20",
                 show_scalar_bar=False,
                 line_width=3,
-                name="geom",
             )
 
     def show_frame(
@@ -145,12 +212,12 @@ class Scene:
             [2, i, i | (1 << a)] for i in range(2**dim) for a in range(dim) if not i & (1 << a)
         ]
         box = pv.PolyData(frame.to_global(corners), lines=np.array(lines).ravel())
-        self.plotter.add_mesh(box, color="black", line_width=1, name="box")
+        self._put("box", box, color="black", line_width=1)
         length = 0.3 * float(np.max(high - low))
         origin = frame.to_global(low[None])[0]
         for axis in range(dim):
             arrow = pv.Arrow(start=origin, direction=frame.axes[axis], scale=length)
-            self.plotter.add_mesh(arrow, color=_AXIS_COLORS[axis], name=f"axis{axis}")
+            self._put(f"axis{axis}", arrow, color=_AXIS_COLORS[axis])
         if dim != 3:
             return
         for name, values in breakpoints.items():
@@ -162,9 +229,7 @@ class Scene:
                 quad[:, u] = [low[u], high[u], high[u], low[u]]
                 quad[:, v] = [low[v], low[v], high[v], high[v]]
                 plane = pv.PolyData(frame.to_global(quad), faces=[4, 0, 1, 2, 3])
-                self.plotter.add_mesh(
-                    plane, color=_AXIS_COLORS[a], opacity=0.2, name=f"bp{a}_{number}"
-                )
+                self._put(f"bp{a}_{number}", plane, color=_AXIS_COLORS[a], opacity=0.2)
 
     def show_mesh(
         self,
@@ -183,17 +248,17 @@ class Scene:
             return
         mask = mesh.cell_mask
         if clip is not None:
-            axis, position = clip
-            nodes = mesh.grid.nodes[axis]
-            cut = nodes[0] + position * (nodes[-1] - nodes[0])
-            # Keep every cell that starts below the cut.
+            axis = clip[0]
             shape = [1] * mesh.dimension
             shape[axis] = -1
-            mask = mask & (nodes[:-1] < cut).reshape(shape)
+            nodes = mesh.grid.nodes[axis]
+            mask = mask & (nodes[1:] <= _clip_limit(mesh, clip)).reshape(shape)
         if not mask.any():
             return
         data = voxel_surface(mesh, mask)
-        self.plotter.add_mesh(
+        self._show_colour_bar(True)
+        self._put(
+            "mesh",
             data,
             scalars="fraction",
             clim=(0.0, 1.0),
@@ -203,32 +268,39 @@ class Scene:
             ambient=0.45,
             diffuse=0.65,
             scalar_bar_args={"vertical": True, "position_x": 0.9, "position_y": 0.25},
-            name="mesh",
         )
         filled = np.asarray(data.cell_data["pinch"], dtype=bool)
         if pinch and filled.any():
             marked = pv.PolyData.from_regular_faces(data.points, data.regular_faces[filled])
-            self.plotter.add_mesh(
-                marked, color="red", style="wireframe", line_width=4, name="pinch"
-            )
+            self._put("pinch", marked, color="red", style="wireframe", line_width=4)
 
-    def show_sets(self, mesh: api.VoxelMesh, sets: list[api.NamedSet]) -> None:
-        """Highlight named sets in their colours."""
+    def show_sets(
+        self,
+        mesh: api.VoxelMesh,
+        sets: list[api.NamedSet],
+        clip: tuple[int, float] | None = None,
+    ) -> None:
+        """Highlight named sets in their colours, cut like the mesh."""
+        below = None if clip is None else (clip[0], _clip_limit(mesh, clip))
         for number, item in enumerate(sets):
             if not len(item.ids) or item.name == "unassigned":
                 continue
-            self.plotter.add_mesh(
-                set_data(mesh, item),
+            data = set_data(mesh, item, below)
+            if not data.n_points:
+                continue
+            self._put(
+                f"set{number}",
+                data,
                 color=set_color(number),
+                lighting=False,
                 line_width=5,
                 point_size=10,
-                name=f"set{number}",
             )
 
     def show_points(self, points: NDArray[np.float64]) -> None:
         """Mark picked entities that are not yet a set."""
         if len(points):
-            self.plotter.add_mesh(pv.PolyData(points), color="red", point_size=12, name="picked")
+            self._put("picked", pv.PolyData(points), color="red", point_size=12, lighting=False)
 
     def look_at(self, frame: api.Frame | None) -> None:
         """Reset the camera; 2D meshes are seen along their normal."""

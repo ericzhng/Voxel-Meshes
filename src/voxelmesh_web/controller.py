@@ -133,7 +133,7 @@ class Controller:
             if self.state["clip_enabled"] and mesh.dimension == 3:
                 clip = (int(self.state["clip_axis"]), float(self.state["clip_position"]))
             self.scene.show_mesh(mesh, clip, bool(self.state["show_pinch"]))
-            self.scene.show_sets(mesh, self.result.sets)
+            self.scene.show_sets(mesh, self.result.sets, clip)
         self.scene.show_points(self._picked)
         if reset_camera:
             self.scene.look_at(frame)
