@@ -207,19 +207,19 @@ def _formula_inputs() -> None:
 
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _note("The voxel axes: e1 follows the direction, e3 the normal.")
+    _note("The voxel axes: e₁ follows the direction, e₃ the normal.")
     _button("Align to model", actions["align"], primary=True)
     _note("Turns the frame and grid to follow the flat faces or straight edges.")
     with html.Div(v_if="dimension == 3"):
         _heading("Preset planes")
         for name in ("XY", "YZ", "ZX"):
             _button(name, (actions["preset"], f"['{name}']"))
-    _field("normal", "Normal (e3)", v_if="dimension == 3")
-    _field("direction", "Direction (e1)")
+    _field("normal", "Normal (e₃)", v_if="dimension == 3")
+    _field("direction", "Direction (e₁)")
     with html.Div(v_if="dimension == 3"):
         _heading("Pick on the model")
-        _pick("Face for e3", "normal")
-        _pick("Edge for e1", "direction")
+        _pick("Face for e₃", "normal")
+        _pick("Edge for e₁", "direction")
 
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:

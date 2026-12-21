@@ -21,12 +21,12 @@ DOWNLOAD_PROJECT = "utils.download('project.yaml', trigger('download_project'), 
 CAMERA = "(trame.refs.view ? trame.refs.view.getCamera() : null)"
 _VIEWS = (
     ("iso", "Isometric view"),
-    ("front", "Front: along +e2"),
-    ("back", "Back: along -e2"),
-    ("left", "Left: along +e1"),
-    ("right", "Right: along -e1"),
-    ("top", "Top: along -e3"),
-    ("bottom", "Bottom: along +e3"),
+    ("front", "Front: along +e₂"),
+    ("back", "Back: along \u2212e₂"),
+    ("left", "Left: along +e₁"),
+    ("right", "Right: along \u2212e₁"),
+    ("top", "Top: along \u2212e₃"),
+    ("bottom", "Bottom: along +e₃"),
 )
 _PICK_HINTS = (
     "({set: 'Click or drag to select', normal: 'Click a planar face', "
@@ -201,6 +201,11 @@ _GIZMO_COLORS = ("#e5484d", "#46a758", "#3e63dd")  # e1, e2, e3: red, green, blu
 _GIZMO_SIZE = 96
 
 
+def _axis_math(index: int) -> str:
+    """MathML for the frame axis name e with subscript ``index + 1``."""
+    return f"<math><msub><mi>e</mi><mn>{index + 1}</mn></msub></math>"
+
+
 def _gizmo_svg() -> str:
     half = _GIZMO_SIZE // 2
     box = f"{-half} {-half} {_GIZMO_SIZE} {_GIZMO_SIZE}"
@@ -210,8 +215,9 @@ def _gizmo_svg() -> str:
         parts.append(
             f'<g id="gizmo-{i}"><line stroke="{color}" stroke-width="3.5" stroke-linecap="round"/>'
             f'<circle r="10" fill="{color}"/>'
-            '<text text-anchor="middle" dy="4.5" font-size="13" font-weight="700" fill="#fff" '
-            f'font-family="sans-serif">{i + 1}</text></g>'
+            '<text text-anchor="middle" dy="4" font-size="13" fill="#fff" font-style="italic" '
+            f"font-family=\"'Cambria Math','STIX Two Math',serif\">e"
+            f'<tspan font-size="9" font-style="normal" dy="3">{i + 1}</tspan></text></g>'
         )
     parts.append("</svg>")
     return "".join(parts)
@@ -333,7 +339,7 @@ def build_view_overlays() -> None:
     html.Div(
         v_html=("gizmo_svg", _gizmo_svg()),
         v_if="model_info",
-        title="Frame axes 1, 2, 3 = e1, e2, e3",
+        title="Frame axes e₁, e₂, e₃",
         style="position:absolute;left:10px;bottom:10px;z-index:2;pointer-events:none",
     )
     html.Div(
@@ -417,8 +423,9 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         with v3.VBtnToggle(
             v_model=("clip_axis",), mandatory=True, density="compact", color="primary"
         ):
-            for index, name in enumerate(("e1", "e2", "e3")):
-                v3.VBtn(name, value=(str(index),), size="small")
+            for index in range(3):
+                with v3.VBtn(value=(str(index),), size="small"):
+                    html.Span(v_html=(f"'{_axis_math(index)}'",))
         v3.VSlider(
             v_model=("clip_position",),
             min=0,
