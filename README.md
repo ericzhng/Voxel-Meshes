@@ -2,8 +2,10 @@
 
 Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patches and CGNS export.
 
-> **Status:** the milestones of [docs/PLAN.md](docs/PLAN.md) are implemented. CI has not been
-> run yet.
+> **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) are implemented and the local
+> gate is green (ruff, mypy `--strict`, 172 tests). CI is configured but has never run (the
+> repository has no remote), so Python 3.11/3.13, Linux and macOS are unverified. Deviations from
+> the plan are listed in [PLAN.md §10](docs/PLAN.md#10-implementation-notes-2026-12-19).
 
 ## Features
 
@@ -15,15 +17,24 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
   refinement zones. By default, equal cell size in all directions.
 - **2D sources:** a planar CAD face, a flat triangulated surface, a plane slice of a body, or an
   implicit region `f(x, y) <= 0`.
-- **Cell selection:** a voxel is kept when its inside volume (area) fraction exceeds a threshold
-  (default 0.5, configurable).
+- **Cell selection:** a voxel is kept when its inside volume (area) fraction is `>=` a threshold
+  (default 0.5, configurable), so an exactly half-inside cell is kept. Fractions come from a sparse
+  ray-interval method in 3D and exact integration in 2D.
+- **Cleanup:** cells that touch only at an edge or corner (pinches) are filled in to connect
+  (`pinch: fill`, or `remove` / `report`); small islands can be dropped (`min_component_cells`).
+  Leaky 3D surfaces raise an error unless `voxelize.leaky: winding` selects the winding-number
+  fallback.
 - **Named sets:** face, edge and node sets, chosen by rules (normal, region, CAD face, frame side)
   or picked interactively. They are saved as named boundary patches.
-- **Export:** CGNS (HDF5) with mesh, boundary patches (ZoneBC / families) and per-cell volume
-  fraction.
-- **Statistics:** cells, nodes, boundary faces per patch, volume error, and cell size/aspect.
+- **Export:** CGNS (HDF5), written directly with h5py. The default is a structured zone over the
+  full grid box with `CellMask`, `VolumeFraction`, `PinchFilled` and `NodeMask` fields, for a
+  finite-difference solver and ParaView. `output.layout` can also be `unstructured` (HEXA_8 /
+  QUAD_4) or `both`. Named sets become `ZoneBC` / family patches; `output.ghost_layers` optionally
+  pads the box with void cells (default 0).
+- **Statistics:** cells, nodes, boundary faces per patch, pinch-filled cells, components, volume
+  error, and cell size, aspect and grading.
 - **Web UI:** import and view models, set the frame and grid profiles, apply, inspect the voxel
-  mesh, pick sets and save. Built with trame + VTK on top of the core library.
+  mesh (fraction colouring, clip plane), pick sets, save CGNS and save or reopen projects. Built with trame + VTK on top of the core library.
 
 ## Architecture
 
@@ -31,17 +42,21 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
 src/voxelmesh/       core library: io, geometry, frame, grid, voxelize, mesh, sets, export (no UI)
 src/voxelmesh_web/   trame web UI; depends only on voxelmesh.api
 tests/               pytest suite
-docs/PLAN.md         design and roadmap
+docs/PLAN.md         design, decisions and implementation notes
+docs/KERNELS.md      kernel interfaces for the later C++ port
+benchmarks/          baseline timings (RESULTS.md)
+examples/            sample YAML jobs and STEP models
 ```
 
 The core never imports the UI stack, so it can be driven from scripts, a CLI or the web app.
-Hot kernels will be moved to C++ later behind the same NumPy-array interfaces.
+Hot kernels will be moved to C++ later behind the same NumPy-array interfaces
+([docs/KERNELS.md](docs/KERNELS.md)); the Python versions stay as the reference.
 
 ## Setup
 
 Python >= 3.11 on Linux, Windows 11 and macOS. Development uses the conda environment `env_api` (miniforge3), which already
 contains every dependency (numpy, scipy, h5py, gmsh, meshio, PyYAML, pyvista, vtk, trame, pytest,
-ruff, mypy).
+ruff, mypy). `cgnscheck` (conda-forge `cgns`) is optional; its test skips when absent.
 
 ```bash
 conda run -n env_api python -m pytest -q
@@ -62,6 +77,10 @@ conda run -n voxel python -m pip install -e . --no-deps
 python examples/make_bracket.py
 python -m voxelmesh run examples/bracket.yaml
 python -m voxelmesh run examples/ellipse_2d.yaml -o results/ellipse.cgns
+python -m voxelmesh run job.yaml -v    # log progress
+
+# Windows: start the web UI and open the browser
+run_app.bat
 
 # Web UI (serves on localhost)
 python -m voxelmesh_web --port 8080
@@ -101,6 +120,10 @@ conda run -n env_api python -m ruff format --check src tests examples benchmarks
 conda run -n env_api python -m mypy --strict src
 conda run -n env_api python -m pytest -q
 ```
+
+The `cad`, `web` and `cgns` test markers skip cleanly when gmsh, the web stack or `cgnscheck` is
+missing. CI (`.github/workflows/ci.yml`) runs the same gate on Linux, Windows and macOS with
+Python 3.11 and 3.13.
 
 Commit messages follow `<type>(<scope>): <subject>` (see AGENTS.md).
 
