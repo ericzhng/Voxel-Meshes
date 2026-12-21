@@ -10,6 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 import ast
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 from voxelmesh import api
@@ -32,6 +33,7 @@ def default_state() -> dict[str, Any]:
         "slice_normal": "0, 0, 1",
         "formula_shape": "ellipse",
         "formula_units": "mm",
+        "length_units": "mm",
         "fc_x": "0",
         "fc_y": "0",
         "fp_r": "100",
@@ -251,6 +253,58 @@ def parse_numbers(text: Any, count: int | None = None, label: str = "value") -> 
     return values
 
 
+def to_metres(value: Any) -> float:
+    """Millimetres, as typed or stored, to metres without binary rounding noise."""
+    return float(Decimal(str(value).strip()).scaleb(-3))
+
+
+def to_mm(value: float) -> str:
+    """Metres to millimetres as short text, e.g. ``0.0101`` -> ``"10.1"``."""
+    return format(Decimal(repr(float(value))).scaleb(3), "f")
+
+
+def _lengths_to_metres(text: Any, count: int | None, label: str) -> list[float]:
+    return [to_metres(v) for v in parse_numbers(text, count, label)]
+
+
+_SEGMENT_LENGTHS = ("start", "end", "h_max", "h_ref")
+
+
+def _segment_lengths(spec: dict[str, Any], convert: Any) -> dict[str, Any]:
+    """Copy of a segment with its length entries converted (``h`` is a length unless a formula)."""
+    out = dict(spec)
+    keys = _SEGMENT_LENGTHS if out.get("type") == "size_function" else ("h", *_SEGMENT_LENGTHS)
+    for key in keys:
+        if key in out and _optional(out[key]) is not None:
+            out[key] = convert(out[key])
+    return out
+
+
+def _zone_lengths(zone: dict[str, Any], convert: Any) -> dict[str, Any]:
+    """Copy of a refinement zone with all its lengths converted."""
+    out = dict(zone)
+    for key in ("h_min", "d_min", "d_max"):
+        if key in out and _optional(out[key]) is not None:
+            out[key] = convert(out[key])
+    near = dict(out["near"])
+    if "box" in near:
+        near["box"] = [[convert(v) for v in row] for row in near["box"]]
+    if "plane" in near:
+        near["plane"] = {**near["plane"], "coordinate": convert(near["plane"]["coordinate"])}
+    out["near"] = near
+    return out
+
+
+def segments_to_mm(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Segments of the UI state converted from metres to millimetres."""
+    return [_segment_lengths(s, lambda v: to_mm(float(v))) for s in segments]
+
+
+def refinement_to_mm(zones: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Refinement zones converted from metres to millimetres."""
+    return [_zone_lengths(z, lambda v: float(to_mm(float(v)))) for z in zones]
+
+
 def _optional(value: Any) -> Any:
     return None if value is None or str(value).strip() == "" else value
 
@@ -283,16 +337,16 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
     else:
         source["path"] = _optional(state["file_path"])
         if _optional(state["chord_tolerance"]):
-            source["chord_tolerance"] = float(state["chord_tolerance"])
+            source["chord_tolerance"] = to_metres(state["chord_tolerance"])
         if dimension == 2 and _optional(state["cad_face"]):
             source["cad_face"] = int(state["cad_face"])
         if dimension == 2 and state["slice_enabled"]:
             source["slice"] = {
-                "point": parse_numbers(state["slice_point"], 3, "slice point"),
+                "point": _lengths_to_metres(state["slice_point"], 3, "slice point"),
                 "normal": parse_numbers(state["slice_normal"], 3, "slice normal"),
             }
     names = AXES[:dimension]
-    breakpoints = {a: parse_numbers(state[f"bp_{a}"], label=f"partitions {a}") for a in names}
+    breakpoints = {a: _lengths_to_metres(state[f"bp_{a}"], None, f"fixed lines {a}") for a in names}
     axes: dict[str, Any] = {}
     for item in state["segments"]:
         axis = item["axis"]
@@ -300,17 +354,16 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
             spec = _compact({k: v for k, v in item.items() if k != "axis"})
             if "n" in spec:
                 spec["n"] = int(spec["n"])
-            if spec.get("type") != "size_function" and "h" in spec:
-                spec["h"] = float(spec["h"])
+            spec = _segment_lengths(spec, to_metres)
             axes.setdefault(axis, {"segments": []})["segments"].append(spec)
     grid = _compact(
         {
-            "h": state["h"],
+            "h": None if _optional(state["h"]) is None else to_metres(state["h"]),
             "n": None if _optional(state["h"]) else _optional(state["n"]),
             "auto_snap": bool(state["auto_snap"]),
             "breakpoints": {a: v for a, v in breakpoints.items() if v},
             "axes": axes,
-            "refinement": [_compact(z) for z in state["refinement"]],
+            "refinement": [_zone_lengths(_compact(z), to_metres) for z in state["refinement"]],
         }
     )
     if "n" in grid:
@@ -354,10 +407,12 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         dimension=source["dimension"],
         file_path=source["path"] or "",
         cad_face="" if source["cad_face"] is None else str(source["cad_face"]),
-        chord_tolerance="" if source["chord_tolerance"] is None else source["chord_tolerance"],
+        chord_tolerance=""
+        if source["chord_tolerance"] is None
+        else to_mm(source["chord_tolerance"]),
         normal=_join(data["frame"]["normal"]),
         direction=_join(data["frame"]["direction"]),
-        h="" if grid["h"] is None else grid["h"],
+        h="" if grid["h"] is None else to_mm(grid["h"]),
         n="" if grid["n"] is None else str(grid["n"]),
         auto_snap=grid["auto_snap"],
         threshold=voxel["threshold"],
@@ -367,7 +422,7 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         layout=data["output"]["layout"],
         ghost_layers=data["output"]["ghost_layers"],
         auto_patches=data["output"]["auto_patches"],
-        refinement=grid["refinement"],
+        refinement=refinement_to_mm(grid["refinement"]),
         sets=[{**s, "count": 0} for s in data["sets"]],
     )
     state["model_dim"] = 3 if source["dimension"] == 3 or source["slice"] else 2
@@ -384,13 +439,13 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
     if source["slice"]:
         state.update(
             slice_enabled=True,
-            slice_point=_join(source["slice"]["point"]),
+            slice_point=", ".join(to_mm(v) for v in source["slice"]["point"]),
             slice_normal=_join(source["slice"]["normal"]),
         )
     for axis, values in grid["breakpoints"].items():
-        state[f"bp_{axis}"] = _join(values)
+        state[f"bp_{axis}"] = ", ".join(to_mm(v) for v in values)
     state["segments"] = [
-        {"axis": axis, **_compact(segment)}
+        {"axis": axis, **_segment_lengths(_compact(segment), lambda v: to_mm(float(v)))}
         for axis, spec in grid["axes"].items()
         for segment in spec["segments"]
     ]

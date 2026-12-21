@@ -25,7 +25,14 @@ from typing import Any
 
 import yaml
 
-from voxelmesh_web.state import WINDOW_KEYS, default_state, rescale_variables
+from voxelmesh_web.state import (
+    WINDOW_KEYS,
+    default_state,
+    refinement_to_mm,
+    rescale_variables,
+    segments_to_mm,
+    to_mm,
+)
 
 PROJECT_FILE = "project.yaml"
 _MODEL_DIR = "model"
@@ -168,6 +175,23 @@ def _formula_to_mm(data: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _lengths_to_mm(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert the length fields of a project saved when they were in metres."""
+    out = dict(data)
+
+    def text(value: Any) -> str:
+        return ", ".join(to_mm(float(v)) for v in str(value).replace(",", " ").split())
+
+    for key in ("h", "chord_tolerance", "slice_point", "bp_e1", "bp_e2", "bp_e3"):
+        with contextlib.suppress(ValueError):
+            if str(data.get(key, "")).strip():
+                out[key] = text(data[key])
+    for key, convert in (("segments", segments_to_mm), ("refinement", refinement_to_mm)):
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            out[key] = convert(data[key])
+    return out
+
+
 def _check_settings(data: Any) -> dict[str, Any]:
     """Known settings with the types the forms use; missing ones keep their defaults."""
     if not isinstance(data, Mapping):
@@ -180,6 +204,8 @@ def _check_settings(data: Any) -> dict[str, Any]:
             data[key] = text
     if "formula_units" not in data:
         data = _formula_to_mm(data)
+    if "length_units" not in data:
+        data = _lengths_to_mm(data)
     for key, default in settings.items():
         value = data.get(key, default)
         if isinstance(default, list):

@@ -24,7 +24,6 @@ from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import (
     Scene,
     format_length,
-    length_unit,
     nice_step,
     reference_grid,
     set_color,
@@ -201,7 +200,7 @@ class Controller:
         low, high = local.min(axis=0), local.max(axis=0)
         size = high - low
         step = nice_step(float(np.max(size)))
-        scale, name = length_unit(float(np.max(size)))
+        scale, name = (1e-3, "mm")
         ticks: list[dict[str, Any]] = []
         self.state["grid_step"] = ""
         if self.state["show_grid"]:
@@ -254,7 +253,7 @@ class Controller:
         self._loaded = self._geometry_key()
         self._picked = np.empty((0, 3))
         points = geometry.vertices
-        extent = " x ".join(f"{v:.4g}" for v in np.ptp(points, axis=0))
+        extent = " x ".join(f"{v / 1e-3:.4g}" for v in np.ptp(points, axis=0))
         if isinstance(geometry, api.TriSurface):
             self.state["watertight"] = "not checked"
             count = f"{len(geometry.triangles)} triangles"
@@ -263,7 +262,7 @@ class Controller:
             self.state["watertight"] = "closed region"
             count = f"{len(geometry.segments)} segments"
             tags = geometry.edge_tag
-        self.state["model_info"] = f"{count}, extent {extent} m"
+        self.state["model_info"] = f"{count}, extent {extent} mm"
         name = Path(str(self.state["file_path"])).name
         self.state["model_name"] = "formula" if self.state["source"] == "implicit" else name
         self.state["message"] = f"Loaded {self.state['model_name']}"
@@ -360,7 +359,7 @@ class Controller:
         near = yaml.safe_load(value)
         zone = {
             "near": {kind: near},
-            "h_min": float(h_min),
+            "h_min": float(h_min),  # millimetres, like every length in the form
             "d_min": float(d_min or 0),
             "d_max": float(d_max or 0),
         }
@@ -546,7 +545,7 @@ class Controller:
                 value = float(frame.to_local(point[None])[0, axis_id])
                 key = f"bp_e{axis_id + 1}"
                 values = parse_numbers(self.state[key])
-                self.state[key] = ", ".join(f"{v:.9g}" for v in [*values, value])
+                self.state[key] = ", ".join(f"{v:.9g}" for v in [*values, value / 1e-3])
         self.state["pick_mode"] = ""
         self.preview_grid()
         self.redraw()

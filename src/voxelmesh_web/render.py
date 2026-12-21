@@ -57,20 +57,6 @@ def nice_step(extent: float, divisions: int = 10) -> float:
     return 10.0 * power
 
 
-def length_unit(extent: float) -> tuple[float, str]:
-    """Display unit for lengths of about ``extent``.
-
-    Args:
-        extent: Size (m) of the model.
-
-    Returns:
-        Metres per displayed unit and its name: m, mm or um.
-    """
-    if extent >= 1.0:
-        return 1.0, "m"
-    return (1e-3, "mm") if extent >= 1e-3 else (1e-6, "um")
-
-
 def format_length(value: float, scale: float = 1.0, name: str = "") -> str:
     """Length as text in a display unit, e.g. ``format_length(0.01, 1e-3, "mm")`` -> ``"10 mm"``."""
     return f"{round(value / scale, 6) + 0.0:.6g} {name}".strip()
@@ -441,7 +427,6 @@ __all__ = [
     "Scene",
     "format_length",
     "geometry_data",
-    "length_unit",
     "nice_step",
     "picking",
     "reference_grid",

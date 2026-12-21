@@ -148,13 +148,13 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 )
                 _check("slice_enabled", "Mesh a plane cut of this model (2D)")
                 with html.Div(v_if="slice_enabled", classes="mt-2"):
-                    _field("slice_point", "Point on the plane (m)")
+                    _field("slice_point", "Point on the plane (mm)")
                     _field("slice_normal", "Plane normal")
             with html.Div(v_if="model_dim === 2"):
                 _field("cad_face", "Face number", "Only needed if the file has several faces")
         _field(
             "chord_tolerance",
-            "CAD chord tolerance (m)",
+            "CAD chord tolerance (mm)",
             "Empty = automatic",
             v_if="/\\.(step|stp|iges|igs|brep)$/i.test(file_path)",
         )
@@ -216,12 +216,12 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _field("n", "Cells along the longest side", "Ignored when a cell size is given")
-    _field("h", "Cell size", suffix="m")
+    _field("h", "Cell size", suffix="mm")
     _check("auto_snap", "Align grid lines with flat CAD faces")
     html.Div("{{ estimate }}", classes="text-body-2 font-weight-medium my-2")
     html.Div(v_html=("plot_svg",))
     with _advanced("Fixed grid lines"):
-        _note("Positions in mesh coordinates (m), separated by commas.")
+        _note("Positions in mesh coordinates (mm), separated by commas.")
         for axis in _AXES:
             _field(f"bp_{axis}", f"Lines on {axis}", v_if=f"dimension >= {axis[1]}")
         _pick("Add from a face", "partition")
@@ -240,15 +240,15 @@ def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
         ),
     )
     _field("seg_n", "Number of cells")
-    _field("seg_h", "Cell size", v_if="seg_type === 'uniform'", suffix="m")
-    _field("seg_start", "First cell size", v_if="seg_type === 'end_spacing'", suffix="m")
-    _field("seg_end", "Last cell size", v_if="seg_type === 'end_spacing'", suffix="m")
+    _field("seg_h", "Cell size", v_if="seg_type === 'uniform'", suffix="mm")
+    _field("seg_start", "First cell size", v_if="seg_type === 'end_spacing'", suffix="mm")
+    _field("seg_end", "Last cell size", v_if="seg_type === 'end_spacing'", suffix="mm")
     _field("seg_expr", "Relative size h(s), s from 0 to 1", v_if="seg_type === 'size_function'")
     _field(
         "seg_href",
         "Size where h(s) = 1",
         v_if="seg_type === 'size_function'",
-        suffix="m",
+        suffix="mm",
     )
     _button("Add segment", actions["add_segment"], primary=True)
 
@@ -261,9 +261,9 @@ def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
         _options(("A plane", "plane"), ("A box", "box"), ("CAD faces", "cad_faces")),
     )
     _field("zone_value", "Where", "Plane {axis: e1, coordinate: 0}; faces [3, 4]")
-    _field("zone_h_min", "Smallest cell size", suffix="m")
-    _field("zone_d_min", "Keep it up to distance", suffix="m")
-    _field("zone_d_max", "Back to normal at distance", suffix="m")
+    _field("zone_h_min", "Smallest cell size", suffix="mm")
+    _field("zone_d_min", "Keep it up to distance", suffix="mm")
+    _field("zone_d_max", "Back to normal at distance", suffix="mm")
     _button("Add zone", actions["add_zone"], primary=True)
 
 

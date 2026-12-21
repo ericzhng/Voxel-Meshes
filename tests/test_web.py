@@ -23,7 +23,14 @@ from voxelmesh_web import picking, project
 from voxelmesh_web.app import create_server
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.render import Scene, set_data, voxel_surface
-from voxelmesh_web.state import default_state, job_from_state, mesh_dimension, state_from_job
+from voxelmesh_web.state import (
+    default_state,
+    job_from_state,
+    mesh_dimension,
+    state_from_job,
+    to_metres,
+    to_mm,
+)
 
 pytestmark = pytest.mark.web
 
@@ -32,7 +39,7 @@ def _session(tmp_path: Path) -> Controller:
     path = tmp_path / "box.stl"
     write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)
     session = Controller({})
-    session.state.update(file_path=str(path), n="", h="0.01")
+    session.state.update(file_path=str(path), n="", h="10")
     return session
 
 
@@ -50,10 +57,10 @@ def test_state_to_job_and_back() -> None:
     state = default_state()
     state.update(
         file_path="a.step",
-        h="0.002",
-        bp_e3="0.002, 0.01",
-        segments=[{"axis": "e3", "type": "size_function", "h": "1 + s", "h_ref": "0.001"}],
-        refinement=[{"near": {"cad_faces": [1]}, "h_min": 1e-4, "d_min": 0.0, "d_max": 0.01}],
+        h="2",
+        bp_e3="2, 10",
+        segments=[{"axis": "e3", "type": "size_function", "h": "1 + s", "h_ref": "1"}],
+        refinement=[{"near": {"cad_faces": [1]}, "h_min": 0.1, "d_min": 0.0, "d_max": 10.0}],
         sets=[{"name": "top", "kind": "face", "select": {"normal": "+e3"}}],
     )
     job = job_from_state(state)
@@ -141,7 +148,7 @@ def test_picking_sets_and_geometry(tmp_path: Path) -> None:
     assert session.state["direction"] == "0, 1, 0"
     session.state.update(normal="0, 0, 1", direction="1, 0, 0", pick_mode="partition")
     session.box_selection([200, 200, 200, 200], front, size)
-    assert float(session.state["bp_e1"]) == pytest.approx(0.04)
+    assert float(session.state["bp_e1"]) == pytest.approx(40.0)  # mm
     session.state["pick_mode"] = "direction"
     session.box_selection([200, 200, 325, 325], above, size)
     direction = [abs(float(v)) for v in session.state["direction"].split(",")]
@@ -160,7 +167,7 @@ def test_project_and_view_ray_agree() -> None:
 
 def test_2d_session() -> None:
     session = Controller({})
-    session.state.update(source="implicit", dimension=2, n="", h="0.02")
+    session.state.update(source="implicit", dimension=2, n="", h="20")
     session.apply()
     assert session.result is not None
     assert session.result.mesh.dimension == 2
@@ -256,7 +263,7 @@ def test_align_frame_follows_a_tilted_box(tmp_path: Path) -> None:
     write_stl(api.TriSurface.create(box.vertices @ turn.T, box.triangles), path)
     session = Controller({})
     # Just above 10 mm: STL stores single precision, so 60 mm may read as 60.000001 mm.
-    session.state.update(file_path=str(path), n="", h="0.0101")
+    session.state.update(file_path=str(path), n="", h="10.1")
     session.load()
     session.align_frame()
     session.apply()
@@ -314,7 +321,7 @@ def test_project_reopens_with_settings_view_and_model(tmp_path: Path) -> None:
     assert content.camera is not None
     assert content.camera["position"] == [1.0, 2.0, 3.0]
     assert other.state["clip_enabled"]
-    assert other.state["h"] == "0.01"
+    assert other.state["h"] == "10"
     assert not other.state["unsaved"]
     other.apply()
     assert other.result.mesh.n_cells == cells
@@ -351,7 +358,7 @@ def test_geometry_reloads_when_input_settings_change(tmp_path: Path) -> None:
     assert session.needs_load()
     session.load()
     assert not session.needs_load()
-    session.state["chord_tolerance"] = "0.001"
+    session.state["chord_tolerance"] = "1"
     assert session.needs_load()
     session.load()
     assert not session.needs_load()
@@ -429,13 +436,11 @@ def test_formula_inputs_are_validated() -> None:
 
 
 def test_reference_grid_spacing_and_lines() -> None:
-    from voxelmesh_web.render import format_length, length_unit, nice_step, reference_grid
+    from voxelmesh_web.render import format_length, nice_step, reference_grid
 
     assert nice_step(0.1) == pytest.approx(0.01)  # 100 mm -> 10 mm
     assert nice_step(0.37) == pytest.approx(0.05)
     assert nice_step(2.0) == pytest.approx(0.2)
-    assert length_unit(0.1) == (1e-3, "mm")
-    assert length_unit(2.0) == (1.0, "m")
     assert format_length(0.01, 1e-3, "mm") == "10 mm"
     assert format_length(0.030000000000000002, 1e-3) == "30"
     low, high = np.array([0.0, 0.0, 0.0]), np.array([0.1, 0.06, 0.02])
@@ -451,7 +456,7 @@ def test_grid_is_drawn_and_can_be_hidden(tmp_path: Path) -> None:
     path = tmp_path / "box.stl"
     write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)
     session = Controller({}, Scene())
-    session.state.update(file_path=str(path), n="", h="0.01")
+    session.state.update(file_path=str(path), n="", h="10")
     session.load()
     assert session.state["grid_step"] == "Grid 5 mm"  # a 40 mm box
     session.state["show_grid"] = False
@@ -463,7 +468,7 @@ def test_guides_have_tick_labels_and_bbox(tmp_path: Path) -> None:
     path = tmp_path / "box.stl"
     write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)  # written in mm, read as mm
     session = Controller({}, Scene())
-    session.state.update(file_path=str(path), n="", h="0.01")
+    session.state.update(file_path=str(path), n="", h="10")
     session.load()
     assert session.state["grid_step"] == "Grid 5 mm"
     labels = {(t["a"], t["t"]) for t in session.state["grid_ticks"]}
@@ -518,3 +523,81 @@ def test_project_saved_with_metre_formula_opens_in_millimetres() -> None:
     assert float(settings["fc_x"]) == pytest.approx(10.0)
     assert float(settings["fp_ri"]) == 50.0  # missing keys keep their millimetre defaults
     assert project._check_settings({"formula_units": "mm", "fp_a": "0.2"})["fp_a"] == "0.2"
+
+
+def test_length_fields_are_millimetres_in_the_form_and_metres_in_the_job() -> None:
+    assert to_metres("10.1") == 0.0101
+    assert to_mm(0.0101) == "10.1"
+    assert to_mm(1e-05) == "0.01"
+    state = default_state()
+    state.update(
+        file_path="a.step",
+        chord_tolerance="0.5",
+        h="10.1",
+        bp_e1="20, 30.5",
+        segments=[
+            {"axis": "e1", "type": "uniform", "n": "4", "h": "5"},
+            {"axis": "e2", "type": "end_spacing", "n": "8", "start": "1", "end": "2"},
+            {"axis": "e1", "type": "size_function", "h": "1 + s", "h_ref": "3"},
+        ],
+        refinement=[
+            {
+                "near": {"plane": {"axis": "e1", "coordinate": 25}},
+                "h_min": 1,
+                "d_min": 2,
+                "d_max": 8,
+            },
+            {"near": {"box": [[0, 0, 0], [10, 20, 30]]}, "h_min": 2, "d_min": 0, "d_max": 4},
+        ],
+        slice_enabled=True,
+        slice_point="0, 0, 12.5",
+        dimension=2,
+        model_dim=3,
+    )
+    job = job_from_state(state)
+    assert job.input.chord_tolerance == 0.0005
+    assert job.grid.h == 0.0101
+    assert job.grid.breakpoints == {"e1": [0.02, 0.0305]}
+    assert job.input.slice is not None
+    assert job.input.slice.point == [0.0, 0.0, 0.0125]
+    uniform = job.grid.axes["e1"].segments[0]
+    assert uniform.h == 0.005
+    graded = job.grid.axes["e2"].segments[0]
+    assert (graded.start, graded.end) == (0.001, 0.002)
+    formula = job.grid.axes["e1"].segments[1]
+    assert (formula.h, formula.h_ref) == ("1 + s", 0.003)
+    plane, box = job.grid.refinement
+    assert plane.near["plane"]["coordinate"] == 0.025
+    assert (plane.h_min, plane.d_min, plane.d_max) == (0.001, 0.002, 0.008)
+    assert box.near["box"] == [[0, 0, 0], [0.01, 0.02, 0.03]]
+    back = state_from_job(job)
+    assert (back["h"], back["bp_e1"], back["slice_point"]) == ("10.1", "20, 30.5", "0, 0, 12.5")
+    assert back["segments"][0]["h"] == "5"
+    assert back["refinement"][0]["near"]["plane"]["coordinate"] == 25.0
+    assert job_from_state(back).grid == job.grid
+
+
+def test_project_saved_with_metre_lengths_opens_in_millimetres() -> None:
+    legacy = {
+        "formula_units": "mm",
+        "h": "0.0101",
+        "bp_e1": "0.02, 0.0305",
+        "chord_tolerance": "",
+        "segments": [{"axis": "e1", "type": "uniform", "n": "4", "h": "0.005"}],
+        "refinement": [
+            {
+                "near": {"plane": {"axis": "e1", "coordinate": 0.025}},
+                "h_min": 0.001,
+                "d_min": 0.0,
+                "d_max": 0.008,
+            }
+        ],
+    }
+    settings = project._check_settings(legacy)
+    assert settings["h"] == "10.1"
+    assert settings["bp_e1"] == "20, 30.5"
+    assert settings["segments"][0]["h"] == "5"
+    assert settings["refinement"][0]["near"]["plane"]["coordinate"] == 25.0
+    assert settings["refinement"][0]["d_max"] == 8.0
+    again = project._check_settings({**legacy, "length_units": "mm"})
+    assert again["h"] == "0.0101"
