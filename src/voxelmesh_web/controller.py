@@ -70,9 +70,6 @@ VIEW_KEYS = (
 )
 
 
-_UNIT_SUFFIXES = (".step", ".stp", ".iges", ".igs", ".3mf")
-
-
 def view_state() -> dict[str, Any]:
     """State keys that only concern the display."""
     return {
@@ -100,8 +97,6 @@ def view_state() -> dict[str, Any]:
         "grid_step": "",
         "bbox_size": "",
         "grid_ticks": [],
-        "unit_suffix": " (m)",
-        "length_unit": "m",
         "pick_mode": "",
         "picked_count": 0,
         "set_name": "",
@@ -197,18 +192,6 @@ class Controller:
             self.scene.look_at(frame)
         self._refresh()
 
-    def units_known(self) -> bool:
-        """Whether the model carries real units: STEP, IGES and 3MF do, other files do not."""
-        if self.state["source"] != "file":
-            return False
-        return Path(str(self.state["file_path"])).suffix.lower() in _UNIT_SUFFIXES
-
-    def update_units(self) -> None:
-        """Label lengths in metres for a model with units, and leave them bare otherwise."""
-        known = self.units_known()
-        self.state["unit_suffix"] = " (m)" if known else ""
-        self.state["length_unit"] = "m" if known else ""
-
     def _show_guides(self, frame: api.Frame) -> None:
         """Measuring grid with tick labels and the bounding box of the model."""
         assert self.scene is not None
@@ -217,7 +200,7 @@ class Controller:
         low, high = local.min(axis=0), local.max(axis=0)
         size = high - low
         step = nice_step(float(np.max(size)))
-        scale, name = length_unit(float(np.max(size)), self.units_known())
+        scale, name = length_unit(float(np.max(size)))
         ticks: list[dict[str, Any]] = []
         self.state["grid_step"] = ""
         if self.state["show_grid"]:
@@ -252,7 +235,7 @@ class Controller:
         self.state["file_path"] = str(target)
         self.state["source"] = "file"
         tolerance = self.state["chord_tolerance"]
-        dimension = api.detect_dimension(target, "m", float(tolerance) if tolerance else None)
+        dimension = api.detect_dimension(target, "mm", float(tolerance) if tolerance else None)
         self.state["model_dim"] = dimension
         if dimension == 2:
             self.state["slice_enabled"] = False
@@ -269,7 +252,6 @@ class Controller:
         self._loaded = self._geometry_key()
         self._picked = np.empty((0, 3))
         points = geometry.vertices
-        self.update_units()
         extent = " x ".join(f"{v:.4g}" for v in np.ptp(points, axis=0))
         if isinstance(geometry, api.TriSurface):
             self.state["watertight"] = "not checked"
@@ -279,7 +261,7 @@ class Controller:
             self.state["watertight"] = "closed region"
             count = f"{len(geometry.segments)} segments"
             tags = geometry.edge_tag
-        self.state["model_info"] = f"{count}, extent {extent}{' m' if self.units_known() else ''}"
+        self.state["model_info"] = f"{count}, extent {extent} m"
         name = Path(str(self.state["file_path"])).name
         self.state["model_name"] = "formula" if self.state["source"] == "implicit" else name
         self.state["message"] = f"Loaded {self.state['model_name']}"
@@ -361,7 +343,7 @@ class Controller:
         job = job_from_state(self.state)
         frame = api.make_frame(job.frame, self.geometry)
         grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
-        self.state["plot_svg"] = spacing_svg(grid, unit=self.state["length_unit"])
+        self.state["plot_svg"] = spacing_svg(grid)
         text = f"{grid.n_cells:,} cells in the grid box"
         if grid.n_cells > api.CELL_BUDGET:
             text += f" (above the budget of {api.CELL_BUDGET:,})"

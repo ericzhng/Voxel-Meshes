@@ -255,7 +255,6 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
     @state.change("source", "model_dim", "slice_enabled")
     def on_model_kind(**_: Any) -> None:
-        session.update_units()
         state.dimension = mesh_dimension(state.source, state.model_dim, state.slice_enabled)
 
     shape = state.formula_shape

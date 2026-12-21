@@ -244,7 +244,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
         ValueError: For unparsable or invalid fields.
     """
     dimension = int(state["dimension"])
-    source: dict[str, Any] = {"dimension": dimension, "units": "m"}
+    source: dict[str, Any] = {"dimension": dimension, "units": "mm"}
     if state["source"] == "implicit":
         f, window = formula_region(state)
         source["implicit"] = {

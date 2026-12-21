@@ -57,18 +57,15 @@ def nice_step(extent: float, divisions: int = 10) -> float:
     return 10.0 * power
 
 
-def length_unit(extent: float, known: bool) -> tuple[float, str]:
+def length_unit(extent: float) -> tuple[float, str]:
     """Display unit for lengths of about ``extent``.
 
     Args:
         extent: Size (m) of the model.
-        known: Whether the model has real units; otherwise numbers are shown as they are.
 
     Returns:
-        Metres per displayed unit and its name (empty for a unitless model).
+        Metres per displayed unit and its name: m, mm or um.
     """
-    if not known:
-        return 1.0, ""
     if extent >= 1.0:
         return 1.0, "m"
     return (1e-3, "mm") if extent >= 1e-3 else (1e-6, "um")

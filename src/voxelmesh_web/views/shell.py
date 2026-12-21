@@ -198,19 +198,19 @@ def build_project_dialogs(actions: dict[str, Callable[..., Any]]) -> None:
 
 
 _GIZMO_COLORS = ("#e5484d", "#46a758", "#3e63dd")  # e1, e2, e3: red, green, blue
-_GIZMO_SIZE = 64
+_GIZMO_SIZE = 96
 
 
 def _gizmo_svg() -> str:
     half = _GIZMO_SIZE // 2
     box = f"{-half} {-half} {_GIZMO_SIZE} {_GIZMO_SIZE}"
     parts = [f'<svg width="{_GIZMO_SIZE}" height="{_GIZMO_SIZE}" viewBox="{box}">']
-    parts.append('<circle r="30" fill="#ffffff" fill-opacity="0.35"/>')
+    parts.append('<circle r="45" fill="#ffffff" fill-opacity="0.35"/>')
     for i, color in enumerate(_GIZMO_COLORS):
         parts.append(
-            f'<g id="gizmo-{i}"><line stroke="{color}" stroke-width="2.5" stroke-linecap="round"/>'
-            f'<circle r="7" fill="{color}"/>'
-            '<text text-anchor="middle" dy="3.5" font-size="10" font-weight="700" fill="#fff" '
+            f'<g id="gizmo-{i}"><line stroke="{color}" stroke-width="3.5" stroke-linecap="round"/>'
+            f'<circle r="10" fill="{color}"/>'
+            '<text text-anchor="middle" dy="4.5" font-size="13" font-weight="700" fill="#fff" '
             f'font-family="sans-serif">{i + 1}</text></g>'
         )
     parts.append("</svg>")
@@ -222,7 +222,7 @@ def _gizmo_svg() -> str:
 # renders the scene itself, so this is done here and not by VTK.
 _OVERLAY_SCRIPT = """
 (() => {
-  const reach = 22;
+  const reach = __REACH__;
   const colors = ["#c8353b", "#2f8a45", "#2f50c8"];
   let last = "", built = "", labels = [];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -301,7 +301,7 @@ _OVERLAY_SCRIPT = """
 
 def build_view_overlays() -> None:
     """Frame axes gizmo at the bottom left of the 3D view and the grid tick labels."""
-    client.Script(_OVERLAY_SCRIPT)
+    client.Script(_OVERLAY_SCRIPT.replace("__REACH__", str(_GIZMO_SIZE * 11 // 32)))
     html.Div(
         v_if="model_info",
         id="tick-layer",
@@ -317,7 +317,7 @@ def build_view_overlays() -> None:
         "{{ [grid_step, bbox_size].filter(Boolean).join('   ') }}",
         v_if="model_info && (grid_step || bbox_size)",
         classes="text-caption text-medium-emphasis",
-        style="position:absolute;left:80px;bottom:12px;z-index:2;pointer-events:none",
+        style="position:absolute;left:112px;bottom:14px;z-index:2;pointer-events:none",
     )
 
 

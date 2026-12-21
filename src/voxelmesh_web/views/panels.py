@@ -27,11 +27,9 @@ def _options(*pairs: tuple[str, Any]) -> list[dict[str, Any]]:
 
 
 def _field(key: str, label: str, hint: str = "", **extra: Any) -> None:
-    # "(m)" is shown only for models whose lengths are in metres, see Controller.update_units.
-    shown: Any = (f"'{label[:-4]}' + unit_suffix",) if label.endswith(" (m)") else label
     v3.VTextField(
         v_model=(key,),
-        label=shown,
+        label=label,
         hint=hint,
         persistent_hint=bool(hint),
         hide_details=not hint,
@@ -120,9 +118,9 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 style="word-break:break-all",
             )
         _note(
-            "{{ unit_suffix ? 'Lengths come from the file and are shown in metres.' "
-            ": 'This file has no units: its numbers are used as they are.' }}",
-            v_if="file_path",
+            "STL, OBJ and BREP files have no units: their numbers are read as millimetres. "
+            "STEP, IGES and 3MF files carry their own.",
+            v_if="/\\.(stl|obj|brep)$/i.test(file_path)",
         )
         with html.Div(v_if="file_path && model_info"):
             v3.VChip(
@@ -194,7 +192,7 @@ def _formula_inputs() -> None:
             "Use x, y, + - * / **, pi, and sqrt, abs, min, max, sin, cos, tan, exp, log. "
             "Example, a disc of radius 0.1: x**2 + y**2 - 0.1**2",
         )
-        _heading("Drawing area{{ unit_suffix }}")
+        _heading("Drawing area (m)")
         _note("The formula is only evaluated inside this box, so make it enclose the shape.")
         _pair(("fw_x0", "x from"), ("fw_x1", "x to"))
         _pair(("fw_y0", "y from"), ("fw_y1", "y to"))
@@ -218,12 +216,12 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _field("n", "Cells along the longest side", "Ignored when a cell size is given")
-    _field("h", "Cell size", suffix=("length_unit",))
+    _field("h", "Cell size", suffix="m")
     _check("auto_snap", "Align grid lines with flat CAD faces")
     html.Div("{{ estimate }}", classes="text-body-2 font-weight-medium my-2")
     html.Div(v_html=("plot_svg",))
     with _advanced("Fixed grid lines"):
-        _note("Positions in mesh coordinates{{ unit_suffix }}, separated by commas.")
+        _note("Positions in mesh coordinates (m), separated by commas.")
         for axis in _AXES:
             _field(f"bp_{axis}", f"Lines on {axis}", v_if=f"dimension >= {axis[1]}")
         _pick("Add from a face", "partition")
@@ -242,17 +240,15 @@ def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
         ),
     )
     _field("seg_n", "Number of cells")
-    _field("seg_h", "Cell size", v_if="seg_type === 'uniform'", suffix=("length_unit",))
-    _field(
-        "seg_start", "First cell size", v_if="seg_type === 'end_spacing'", suffix=("length_unit",)
-    )
-    _field("seg_end", "Last cell size", v_if="seg_type === 'end_spacing'", suffix=("length_unit",))
+    _field("seg_h", "Cell size", v_if="seg_type === 'uniform'", suffix="m")
+    _field("seg_start", "First cell size", v_if="seg_type === 'end_spacing'", suffix="m")
+    _field("seg_end", "Last cell size", v_if="seg_type === 'end_spacing'", suffix="m")
     _field("seg_expr", "Relative size h(s), s from 0 to 1", v_if="seg_type === 'size_function'")
     _field(
         "seg_href",
         "Size where h(s) = 1",
         v_if="seg_type === 'size_function'",
-        suffix=("length_unit",),
+        suffix="m",
     )
     _button("Add segment", actions["add_segment"], primary=True)
 
@@ -265,9 +261,9 @@ def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
         _options(("A plane", "plane"), ("A box", "box"), ("CAD faces", "cad_faces")),
     )
     _field("zone_value", "Where", "Plane {axis: e1, coordinate: 0}; faces [3, 4]")
-    _field("zone_h_min", "Smallest cell size", suffix=("length_unit",))
-    _field("zone_d_min", "Keep it up to distance", suffix=("length_unit",))
-    _field("zone_d_max", "Back to normal at distance", suffix=("length_unit",))
+    _field("zone_h_min", "Smallest cell size", suffix="m")
+    _field("zone_d_min", "Keep it up to distance", suffix="m")
+    _field("zone_d_max", "Back to normal at distance", suffix="m")
     _button("Add zone", actions["add_zone"], primary=True)
 
 
