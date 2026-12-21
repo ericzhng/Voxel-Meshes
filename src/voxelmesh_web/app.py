@@ -22,6 +22,7 @@ from trame.widgets import vuetify3 as v3
 from voxelmesh import api
 from voxelmesh_web import picking
 from voxelmesh_web.controller import GEOMETRY_KEYS, VIEW_KEYS, Controller
+from voxelmesh_web.mathml import to_mathml
 from voxelmesh_web.render import Scene
 from voxelmesh_web.state import (
     FORMULA_KEYS,
@@ -125,6 +126,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             "zone_d_max": "",
             "project_path": "",
             "formula_preview": formula_region(default_state())[0],
+            "formula_math": to_mathml(formula_region(default_state())[0]),
         }
     )
 
@@ -264,7 +266,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         nonlocal shape
         values = {key: state[key] for key in FORMULA_KEYS}
         try:
-            state.formula_preview = formula_region(values)[0]
+            f_text = formula_region(values)[0]
+            state.formula_preview = f_text
+            state.formula_math = to_mathml(f_text)
             if state.formula_shape == "custom" and shape != "custom":
                 # Start the custom formula from the shape that was shown.
                 f, box = formula_region({**values, "formula_shape": shape})
@@ -273,6 +277,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
                     state[key] = f"{value:.6g}"
         except ValueError as exc:
             state.formula_preview = str(exc)
+            state.formula_math = ""
         shape = state.formula_shape
 
     @state.change("upload")

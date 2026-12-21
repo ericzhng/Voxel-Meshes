@@ -666,3 +666,27 @@ def test_project_saved_with_metre_set_rules_opens_in_millimetres() -> None:
     assert settings["sets"][0]["select"]["box"] == [[0, 0, 0], [10.0, 20.0, 5.0]]
     again = project._check_settings({**legacy, "set_units": "mm"})
     assert again["sets"][0]["select"]["box"] == [[0, 0, 0], [0.01, 0.02, 0.005]]
+
+
+def test_mathml_typesets_formula() -> None:
+    from xml.etree import ElementTree
+
+    from voxelmesh_web.mathml import to_mathml
+
+    markup = to_mathml("x**2/200**2 + y**2/100**2 - 1")
+    root = ElementTree.fromstring(markup)
+    assert root.tag == "math"
+    assert markup.count("<mfrac>") == 2
+    assert markup.count("<msup>") == 4
+    sqrt = to_mathml("sqrt((x - 5)**2 + abs(y)) - 2*pi")
+    ElementTree.fromstring(sqrt)
+    assert "<msqrt>" in sqrt
+    assert "\u03c0" in sqrt
+    assert "(" in to_mathml("-(x + 1)")
+
+
+@pytest.mark.parametrize("text", ["", "x +", "__import__('os')", "x if y else 1", "f(x)[0]"])
+def test_mathml_rejects_non_formulas(text: str) -> None:
+    from voxelmesh_web.mathml import to_mathml
+
+    assert to_mathml(text) == ""

@@ -170,6 +170,13 @@ def _pair(*fields: tuple[str, str]) -> None:
                 _field(key, label)
 
 
+def _formula_math(caption: str) -> None:
+    """The current formula typeset as maths, or its error text when it cannot be."""
+    _note(caption)
+    html.Div(v_if="formula_math", v_html=("formula_math",), classes="formula-math mb-2")
+    _note("{{ formula_preview }}", v_if="!formula_math")
+
+
 def _formula_inputs() -> None:
     _select("formula_shape", "Shape", _options(*FORMULA_SHAPES))
     with html.Div(v_if="formula_shape !== 'custom'"):
@@ -185,9 +192,10 @@ def _formula_inputs() -> None:
         with html.Div(v_if="formula_shape === 'slot'"):
             _pair(("fp_l", "Length, along x (mm)"), ("fp_w", "Width (mm)"))
         _pair(("fc_x", "Centre x (mm)"), ("fc_y", "Centre y (mm)"))
-        _note("Formula used, f(x, y) <= 0 is inside: {{ formula_preview }}")
+        _formula_math("Shape formula: cells where f \u2264 0 are inside")
     with html.Div(v_if="formula_shape === 'custom'"):
         _field("implicit_f", "f(x, y)", "Cells where f <= 0 are kept")
+        _formula_math("As typeset")
         _note(
             "Use x, y, + - * / **, pi, and sqrt, abs, min, max, sin, cos, tan, exp, log. "
             "Example, a disc of radius 100 mm: x**2 + y**2 - 100**2",
