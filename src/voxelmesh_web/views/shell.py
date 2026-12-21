@@ -28,6 +28,54 @@ _VIEWS = (
     ("top", "Top: along \u2212e₃"),
     ("bottom", "Bottom: along +e₃"),
 )
+# Corners of the hexagon outline of an isometric cube in a 24 x 24 box, and the faces by name.
+# The visible faces meet at O; the hidden ones are the parallelograms opposite them.
+_CUBE = {
+    "A": (12, 2.5),
+    "B": (20.2, 7.25),
+    "C": (20.2, 16.75),
+    "D": (12, 21.5),
+    "E": (3.8, 16.75),
+    "F": (3.8, 7.25),
+    "O": (12, 12),
+}
+_CUBE_FACES = {
+    "top": "ABOF",
+    "front": "FODE",
+    "right": "OBCD",
+    "back": "ABCO",
+    "left": "AFEO",
+    "bottom": "DEOC",
+}
+
+
+def _view_icon(name: str) -> str:
+    """Small isometric cube icon (SVG) with the face seen in a standard view highlighted."""
+
+    def points(corners: str) -> str:
+        return " ".join(f"{_CUBE[c][0]},{_CUBE[c][1]}" for c in corners)
+
+    parts = ['<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">']
+    if name == "iso":
+        for corners, opacity in (("ABOF", 0.15), ("FODE", 0.4), ("OBCD", 0.7)):
+            parts.append(
+                f'<polygon points="{points(corners)}" fill="currentColor" '
+                f'fill-opacity="{opacity}"/>'
+            )
+    else:
+        hidden = name in ("back", "left", "bottom")
+        parts.append(
+            f'<polygon points="{points(_CUBE_FACES[name])}" fill="currentColor" '
+            f'fill-opacity="{0.35 if hidden else 0.85}"/>'
+        )
+    stroke = 'stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"'
+    parts.append(f'<polygon points="{points("ABCDEF")}" {stroke}/>')
+    parts.append(f'<polyline points="{points("FOB")}" {stroke}/>')
+    parts.append(f'<line x1="12" y1="12" x2="12" y2="21.5" {stroke}/>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 _PICK_HINTS = (
     "({set: 'Click or drag to select', normal: 'Click a planar face', "
     "direction: 'Click near an edge', partition: 'Click a planar face'})[pick_mode]"
@@ -362,6 +410,56 @@ def build_view_overlays() -> None:
     )
 
 
+def _scale_menu() -> None:
+    """Button with a small form that stretches the model along global X, Y and Z."""
+    with v3.VMenu(close_on_content_click=False, v_if="source === 'file'"):
+        with v3.Template(v_slot_activator="{ props }"):
+            v3.VBtn(
+                icon="mdi-resize",
+                title="Scale the model along X, Y and Z",
+                size="small",
+                variant="text",
+                v_bind="props",
+                color=("scale_x != 1 || scale_y != 1 || scale_z != 1 ? 'primary' : undefined",),
+            )
+        with v3.VCard(width=240, classes="pa-3"):
+            with html.Div(classes="d-flex align-center mb-2"):
+                html.Span("Scale model", classes="text-subtitle-2")
+                v3.VSpacer()
+                v3.VBtn(
+                    icon=("scale_lock ? 'mdi-link-variant' : 'mdi-link-variant-off'",),
+                    title="Keep the three factors equal",
+                    size="x-small",
+                    variant="text",
+                    color=("scale_lock ? 'primary' : undefined",),
+                    click="scale_lock = !scale_lock",
+                )
+            for axis in "xyz":
+                v3.VTextField(
+                    v_model=(f"scale_{axis}",),
+                    label=f"Along global {axis.upper()}",
+                    type="number",
+                    min=0,
+                    step=0.1,
+                    density="compact",
+                    variant="outlined",
+                    hide_details=True,
+                    classes="mb-2",
+                )
+            html.Div(
+                "About the origin, applied after unit conversion.",
+                classes="text-caption text-medium-emphasis mb-2",
+            )
+            v3.VBtn(
+                "Reset to 1",
+                size="small",
+                variant="tonal",
+                block=True,
+                disabled=("scale_x == 1 && scale_y == 1 && scale_z == 1",),
+                click="scale_x = scale_y = scale_z = '1'",
+            )
+
+
 def _tool(icon: str, tip: str, **extra: Any) -> None:
     v3.VBtn(icon=icon, title=tip, size="small", variant="text", **extra)
 
@@ -396,16 +494,15 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         )
         v3.VDivider(vertical=True, classes="mx-1", v_if="dimension == 3")
         for name, tip in _VIEWS:
-            v3.VBtn(
-                name,
+            with v3.VBtn(
                 title=tip,
                 size="small",
                 variant="text",
-                min_width=40,
-                classes="px-2",
+                icon=True,
                 v_if="dimension == 3",
                 click=(actions["view"], f"['{name}']"),
-            )
+            ):
+                html.Span(v_html=_view_icon(name), style="display:flex")
         _tool(
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
@@ -413,9 +510,10 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             click=(actions["view"], "['top']"),
         )
         v3.VDivider(vertical=True, classes="mx-1")
+        _scale_menu()
         _tool(
             "mdi-axis-arrow-lock",
-            "Align the coordinate frame and grid with the model",
+            "Align the grid frame (normal and direction) with the model's largest flat faces",
             click=actions["align"],
         )
         _tool(
@@ -518,6 +616,15 @@ def build_status_bar() -> None:
             classes="ml-4",
         )
         v3.VSpacer()
+        v3.VChip(
+            "{{ ortho ? 'Orthographic' : 'Perspective' }}",
+            v_if="model_info",
+            size="x-small",
+            variant="tonal",
+            prepend_icon=("ortho ? 'mdi-perspective-less' : 'mdi-perspective-more'",),
+            title="Camera projection of the 3D view",
+            classes="mr-3",
+        )
         html.Span("{{ model_info }}", classes="mr-4")
         v3.VChip(
             "{{ watertight }}",

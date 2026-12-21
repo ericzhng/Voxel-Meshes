@@ -28,6 +28,9 @@ def default_state() -> dict[str, Any]:
         "dimension": 3,
         "cad_face": "",
         "chord_tolerance": "",
+        "scale_x": "1",
+        "scale_y": "1",
+        "scale_z": "1",
         "slice_enabled": False,
         "slice_point": "0, 0, 0",
         "slice_normal": "0, 0, 1",
@@ -349,6 +352,21 @@ def refinement_to_mm(zones: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [_zone_lengths(z, lambda v: float(to_mm(float(v)))) for z in zones]
 
 
+def _scale_factor(text: Any, axis: str) -> float:
+    """One model scale factor from its form text.
+
+    Raises:
+        ValueError: If it is not a positive number.
+    """
+    try:
+        value = float(str(text).strip())
+    except ValueError:
+        raise ValueError(f"scale {axis.upper()} must be a number, got {str(text)!r}") from None
+    if not value > 0 or value == float("inf"):
+        raise ValueError(f"scale {axis.upper()} must be a positive number")
+    return value
+
+
 def _optional(value: Any) -> Any:
     return None if value is None or str(value).strip() == "" else value
 
@@ -380,6 +398,9 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
         }
     else:
         source["path"] = _optional(state["file_path"])
+        factors = [_scale_factor(state[f"scale_{axis}"], axis) for axis in "xyz"]
+        if factors != [1.0, 1.0, 1.0]:
+            source["scale"] = factors
         if _optional(state["chord_tolerance"]):
             source["chord_tolerance"] = to_metres(state["chord_tolerance"])
         if dimension == 2 and _optional(state["cad_face"]):
@@ -459,6 +480,9 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         chord_tolerance=""
         if source["chord_tolerance"] is None
         else to_mm(source["chord_tolerance"]),
+        scale_x=f"{source['scale'][0]:g}",
+        scale_y=f"{source['scale'][1]:g}",
+        scale_z=f"{source['scale'][2]:g}",
         normal=_join(data["frame"]["normal"]),
         direction=_join(data["frame"]["direction"]),
         h="" if grid["h"] is None else to_mm(grid["h"]),

@@ -111,6 +111,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         {
             "move_controls": _MOVE_CONTROLS,
             "select_controls": _SELECT_CONTROLS,
+            "scale_lock": False,
             "seg_axis": "e1",
             "seg_type": "uniform",
             "seg_n": "",
@@ -292,6 +293,21 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             session.guard(lambda: session.upload(file_name, bytes(content)))
             # Clear the input so the name is not repeated and the same file can be sent again.
             state.upload = None
+
+    scales = {"scale_x": "1", "scale_y": "1", "scale_z": "1"}
+
+    @state.change("scale_x", "scale_y", "scale_z")
+    def on_scale(**_: Any) -> None:
+        # With the lock on, the factor that was just edited sets the other two.
+        current = {key: str(state[key]) for key in scales}
+        changed = [key for key in scales if current[key] != scales[key]]
+        scales.update(current)
+        if state.scale_lock and len(changed) == 1:
+            value = current[changed[0]]
+            for key in scales:
+                if current[key] != value:
+                    scales[key] = value
+                    state[key] = value
 
     @state.change(*_FORM_KEYS)
     def on_form(**_: Any) -> None:

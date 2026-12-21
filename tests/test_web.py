@@ -714,3 +714,21 @@ def test_projection_toggle_keeps_the_framing() -> None:
     back = {**camera, "parallelProjection": True, "parallelScale": expected}
     assert scene.toggle_projection(back) is False
     assert scene.camera.position == pytest.approx((0.0, 0.0, 10.0), abs=1e-9)
+
+
+def test_model_scale_reaches_the_job_and_the_loaded_model(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.state.update(scale_x="2", scale_y="1", scale_z="0.5")
+    job = job_from_state(session.state)
+    assert job.input.scale == [2.0, 1.0, 0.5]
+    assert state_from_job(job)["scale_z"] == "0.5"
+    session.load()
+    assert session.state["model_extent"] == "80 x 30 x 10 mm"
+
+
+@pytest.mark.parametrize("bad", ["", "abc", "0", "-1"])
+def test_model_scale_rejects_bad_text(tmp_path: Path, bad: str) -> None:
+    session = _session(tmp_path)
+    session.state["scale_y"] = bad
+    with pytest.raises(ValueError, match="scale Y"):
+        job_from_state(session.state)
