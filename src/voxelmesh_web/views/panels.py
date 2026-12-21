@@ -174,25 +174,25 @@ def _formula_inputs() -> None:
     _select("formula_shape", "Shape", _options(*FORMULA_SHAPES))
     with html.Div(v_if="formula_shape !== 'custom'"):
         with html.Div(v_if="formula_shape === 'circle'"):
-            _field("fp_r", "Radius (m)")
+            _field("fp_r", "Radius (mm)")
         with html.Div(v_if="formula_shape === 'ellipse'"):
-            _pair(("fp_a", "Semi-axis along x (m)"), ("fp_b", "Semi-axis along y (m)"))
+            _pair(("fp_a", "Semi-axis along x (mm)"), ("fp_b", "Semi-axis along y (mm)"))
         with html.Div(v_if="['rectangle', 'rounded'].includes(formula_shape)"):
-            _pair(("fp_w", "Width, along x (m)"), ("fp_h", "Height, along y (m)"))
-        _field("fp_c", "Corner radius (m)", v_if="formula_shape === 'rounded'")
+            _pair(("fp_w", "Width, along x (mm)"), ("fp_h", "Height, along y (mm)"))
+        _field("fp_c", "Corner radius (mm)", v_if="formula_shape === 'rounded'")
         with html.Div(v_if="formula_shape === 'ring'"):
-            _pair(("fp_r", "Outer radius (m)"), ("fp_ri", "Inner radius (m)"))
+            _pair(("fp_r", "Outer radius (mm)"), ("fp_ri", "Inner radius (mm)"))
         with html.Div(v_if="formula_shape === 'slot'"):
-            _pair(("fp_l", "Length, along x (m)"), ("fp_w", "Width (m)"))
-        _pair(("fc_x", "Centre x (m)"), ("fc_y", "Centre y (m)"))
+            _pair(("fp_l", "Length, along x (mm)"), ("fp_w", "Width (mm)"))
+        _pair(("fc_x", "Centre x (mm)"), ("fc_y", "Centre y (mm)"))
         _note("Formula used, f(x, y) <= 0 is inside: {{ formula_preview }}")
     with html.Div(v_if="formula_shape === 'custom'"):
         _field("implicit_f", "f(x, y)", "Cells where f <= 0 are kept")
         _note(
             "Use x, y, + - * / **, pi, and sqrt, abs, min, max, sin, cos, tan, exp, log. "
-            "Example, a disc of radius 0.1: x**2 + y**2 - 0.1**2",
+            "Example, a disc of radius 100 mm: x**2 + y**2 - 100**2",
         )
-        _heading("Drawing area (m)")
+        _heading("Drawing area (mm)")
         _note("The formula is only evaluated inside this box, so make it enclose the shape.")
         _pair(("fw_x0", "x from"), ("fw_x1", "x to"))
         _pair(("fw_y0", "y from"), ("fw_y1", "y to"))

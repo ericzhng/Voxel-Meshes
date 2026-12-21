@@ -8,10 +8,12 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import ast
 from collections.abc import Mapping
 from typing import Any
 
 from voxelmesh import api
+from voxelmesh.units import unit_scale
 
 AXES = ("e1", "e2", "e3")
 
@@ -29,21 +31,22 @@ def default_state() -> dict[str, Any]:
         "slice_point": "0, 0, 0",
         "slice_normal": "0, 0, 1",
         "formula_shape": "ellipse",
+        "formula_units": "mm",
         "fc_x": "0",
         "fc_y": "0",
-        "fp_r": "0.1",
-        "fp_ri": "0.05",
-        "fp_a": "0.2",
-        "fp_b": "0.1",
-        "fp_w": "0.4",
-        "fp_h": "0.2",
-        "fp_c": "0.04",
-        "fp_l": "0.4",
-        "implicit_f": "x**2/0.04 + y**2/0.01 - 1",
-        "fw_x0": "-0.25",
-        "fw_x1": "0.25",
-        "fw_y0": "-0.15",
-        "fw_y1": "0.15",
+        "fp_r": "100",
+        "fp_ri": "50",
+        "fp_a": "200",
+        "fp_b": "100",
+        "fp_w": "400",
+        "fp_h": "200",
+        "fp_c": "40",
+        "fp_l": "400",
+        "implicit_f": "x**2/200**2 + y**2/100**2 - 1",
+        "fw_x0": "-250",
+        "fw_x1": "250",
+        "fw_y0": "-150",
+        "fw_y1": "150",
         "normal": "0, 0, 1",
         "direction": "1, 0, 0",
         "h": "",
@@ -126,7 +129,7 @@ def formula_region(state: Mapping[str, Any]) -> tuple[str, list[float]]:
         state: Mapping with the formula keys of :func:`default_state`.
 
     Returns:
-        The expression in ``x, y`` (m) and ``[xmin, xmax, ymin, ymax]`` (m).
+        The expression in ``x, y`` (mm) and ``[xmin, xmax, ymin, ymax]`` (mm).
 
     Raises:
         ValueError: For unparsable or inconsistent numbers.
@@ -208,6 +211,31 @@ _USES = {
 }
 
 
+def rescale_variables(text: str, factor: float) -> str:
+    """Rewrite an expression of ``x, y`` so that it takes the variables times ``factor``.
+
+    ``f(x, y)`` becomes ``f(x * factor, y * factor)``, which converts a formula between length
+    units. A factor of 1 returns the text unchanged.
+
+    Raises:
+        ValueError: If the text is not an expression.
+    """
+    if factor == 1.0:
+        return text
+
+    class Scale(ast.NodeTransformer):
+        def visit_Name(self, node: ast.Name) -> ast.AST:
+            if node.id in ("x", "y"):
+                return ast.BinOp(node, ast.Mult(), ast.Constant(factor))
+            return node
+
+    try:
+        tree = ast.parse(text, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"f(x, y): {exc.msg}") from None
+    return ast.unparse(ast.fix_missing_locations(Scale().visit(tree)))
+
+
 def parse_numbers(text: Any, count: int | None = None, label: str = "value") -> list[float]:
     """Parse ``"1, 2e-3 3"`` into floats.
 
@@ -250,6 +278,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
         source["implicit"] = {
             "f": f,
             "window": window,
+            "units": "mm",
         }
     else:
         source["path"] = _optional(state["file_path"])
@@ -343,15 +372,14 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
     )
     state["model_dim"] = 3 if source["dimension"] == 3 or source["slice"] else 2
     if source["implicit"]:
+        implicit = source["implicit"]
+        scale = unit_scale(implicit["units"])
+        window = (repr(float(v * scale / 1e-3)) for v in implicit["window"])
         state.update(
             source="implicit",
             formula_shape="custom",
-            implicit_f=source["implicit"]["f"],
-            **dict(
-                zip(
-                    WINDOW_KEYS, (repr(float(v)) for v in source["implicit"]["window"]), strict=True
-                )
-            ),
+            implicit_f=rescale_variables(implicit["f"], 1e-3 / scale),
+            **dict(zip(WINDOW_KEYS, window, strict=True)),
         )
     if source["slice"]:
         state.update(

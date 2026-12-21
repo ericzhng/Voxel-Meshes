@@ -36,6 +36,7 @@ from voxelmesh.mesh.topology import drop_small_components
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
 from voxelmesh.sets import NamedSet, resolve_sets
 from voxelmesh.stats import mesh_statistics
+from voxelmesh.units import unit_scale
 from voxelmesh.voxelize import fraction_3d
 from voxelmesh.voxelize.fraction2d import fraction_2d
 from voxelmesh.voxelize.winding import fraction_winding
@@ -75,11 +76,13 @@ def _implicit_region(job: MeshJob) -> PolyRegion:
     spec = job.input.implicit
     assert spec is not None
     resolution = spec.resolution
+    scale = unit_scale(spec.units)
     if job.grid.h:
         # Sample at least four times finer than the voxels.
-        longest = max(spec.window[1] - spec.window[0], spec.window[3] - spec.window[2])
+        longest = scale * max(spec.window[1] - spec.window[0], spec.window[3] - spec.window[2])
         resolution = max(resolution, min(int(4 * longest / job.grid.h), 4000))
     points, segments, tags = implicit_loops(spec.f, spec.window, resolution)
+    points = points * scale
     frame = Frame.from_line(job.frame.direction, job.frame.normal)
     return PolyRegion(frame.to_global(points), segments, tags, frame.axes[2], dict(TAG_NAMES))
 

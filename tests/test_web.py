@@ -393,23 +393,23 @@ def test_upload_detects_dimension_and_checks_watertight(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("shape", "params", "area"),
     [
-        ("circle", {"fp_r": "0.1"}, np.pi * 0.1**2),
-        ("ellipse", {"fp_a": "0.2", "fp_b": "0.1"}, np.pi * 0.2 * 0.1),
-        ("rectangle", {"fp_w": "0.4", "fp_h": "0.2"}, 0.4 * 0.2),
+        ("circle", {"fp_r": "100"}, np.pi * 0.1**2),
+        ("ellipse", {"fp_a": "200", "fp_b": "100"}, np.pi * 0.2 * 0.1),
+        ("rectangle", {"fp_w": "400", "fp_h": "200"}, 0.4 * 0.2),
         (
             "rounded",
-            {"fp_w": "0.4", "fp_h": "0.2", "fp_c": "0.05"},
+            {"fp_w": "400", "fp_h": "200", "fp_c": "50"},
             0.4 * 0.2 - (4 - np.pi) * 0.05**2,
         ),
-        ("ring", {"fp_r": "0.1", "fp_ri": "0.05"}, np.pi * (0.1**2 - 0.05**2)),
-        ("slot", {"fp_l": "0.4", "fp_w": "0.1"}, 0.3 * 0.1 + np.pi * 0.05**2),
+        ("ring", {"fp_r": "100", "fp_ri": "50"}, np.pi * (0.1**2 - 0.05**2)),
+        ("slot", {"fp_l": "400", "fp_w": "100"}, 0.3 * 0.1 + np.pi * 0.05**2),
     ],
 )
 def test_formula_shapes_have_the_expected_area(
     shape: str, params: dict[str, str], area: float
 ) -> None:
     state = default_state()
-    state.update(source="implicit", dimension=2, formula_shape=shape, fc_x="0.01", **params)
+    state.update(source="implicit", dimension=2, formula_shape=shape, fc_x="10", **params)
     geometry = api.load_geometry(job_from_state(state))
     assert isinstance(geometry, api.PolyRegion)
     assert geometry.area() == pytest.approx(area, rel=2e-3)
@@ -417,7 +417,7 @@ def test_formula_shapes_have_the_expected_area(
 
 def test_formula_inputs_are_validated() -> None:
     state = default_state()
-    state.update(source="implicit", dimension=2, formula_shape="ring", fp_ri="0.2")
+    state.update(source="implicit", dimension=2, formula_shape="ring", fp_ri="200")
     with pytest.raises(ValueError, match="inner radius"):
         job_from_state(state)
     state.update(formula_shape="circle", fp_r="-1")
@@ -476,3 +476,45 @@ def test_guides_have_tick_labels_and_bbox(tmp_path: Path) -> None:
     session.state["show_grid"] = False
     session.redraw()
     assert session.state["grid_ticks"] == []
+
+
+def test_custom_formula_is_in_millimetres() -> None:
+    state = default_state()
+    state.update(
+        source="implicit",
+        dimension=2,
+        formula_shape="custom",
+        implicit_f="x**2 + y**2 - 100**2",  # a disc of radius 100 mm
+        fw_x0="-150",
+        fw_x1="150",
+        fw_y0="-150",
+        fw_y1="150",
+    )
+    job = job_from_state(state)
+    geometry = api.load_geometry(job)
+    assert isinstance(geometry, api.PolyRegion)
+    assert geometry.area() == pytest.approx(np.pi * 0.1**2, rel=2e-3)
+    assert job.input.implicit is not None
+    assert job.input.implicit.units == "mm"
+    assert job_from_state(state_from_job(job)).input.implicit == job.input.implicit
+    metres = api.job_from_dict(
+        {
+            "input": {
+                "dimension": 2,
+                "implicit": {"f": "x**2 + y**2 - 0.1**2", "window": [-0.15, 0.15, -0.15, 0.15]},
+            },
+            "grid": {"h": 0.01},
+        }
+    )
+    back = state_from_job(metres)
+    assert back["fw_x1"] == "150.0"
+    assert api.load_geometry(job_from_state(back)).area() == pytest.approx(np.pi * 0.1**2, rel=2e-3)
+
+
+def test_project_saved_with_metre_formula_opens_in_millimetres() -> None:
+    legacy = {"formula_shape": "ellipse", "fp_a": "0.2", "fp_b": "0.1", "fc_x": "0.01"}
+    settings = project._check_settings(legacy)
+    assert float(settings["fp_a"]) == pytest.approx(200.0)
+    assert float(settings["fc_x"]) == pytest.approx(10.0)
+    assert float(settings["fp_ri"]) == 50.0  # missing keys keep their millimetre defaults
+    assert project._check_settings({"formula_units": "mm", "fp_a": "0.2"})["fp_a"] == "0.2"

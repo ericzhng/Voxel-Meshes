@@ -376,6 +376,7 @@ input:
   # 2D alternatives:
   # cad_face: 7             # pick one planar face from a CAD file (default 2D source)
   # implicit: { f: "x**2/0.04 + y**2/0.01 - 1", window: [-0.25, 0.25, -0.15, 0.15] }
+  #   f and window are in implicit.units (default m); the web UI writes units: mm
 frame:
   type: surface             # surface (3D) | line (2D)
   normal: [0, 0, 1]         # e3

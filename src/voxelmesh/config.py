@@ -17,16 +17,26 @@ from typing import Any
 
 import yaml
 
+from voxelmesh.units import unit_scale
+
 AXIS_NAMES = ("e1", "e2", "e3")
 
 
 @dataclass
 class ImplicitSpec:
-    """2D region ``f(x, y) <= 0`` inside ``window = [xmin, xmax, ymin, ymax]`` (m)."""
+    """2D region ``f(x, y) <= 0`` inside ``window = [xmin, xmax, ymin, ymax]``.
+
+    Attributes:
+        f: Expression in ``x`` and ``y``, measured in ``units``.
+        window: Area in which ``f`` is evaluated, in ``units``.
+        resolution: Samples along the longer window side.
+        units: Length unit of ``f`` and ``window``, such as ``"m"`` or ``"mm"``.
+    """
 
     f: str
     window: list[float]
     resolution: int = 512
+    units: str = "m"
 
 
 @dataclass
@@ -217,6 +227,7 @@ class MeshJob:
         if self.input.implicit is not None:
             if dim != 2:
                 raise ValueError("input.implicit needs input.dimension: 2")
+            unit_scale(self.input.implicit.units)  # raises for an unknown unit
             w = self.input.implicit.window
             if len(w) != 4 or not (w[0] < w[1] and w[2] < w[3]):
                 raise ValueError("input.implicit.window must be [xmin, xmax, ymin, ymax]")

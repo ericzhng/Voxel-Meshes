@@ -13,6 +13,7 @@ Date: 2026-12-20
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import contextlib
 import os
 import re
 import shutil
@@ -24,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from voxelmesh_web.state import WINDOW_KEYS, default_state
+from voxelmesh_web.state import WINDOW_KEYS, default_state, rescale_variables
 
 PROJECT_FILE = "project.yaml"
 _MODEL_DIR = "model"
@@ -153,6 +154,20 @@ def write_project(root: Path, name: str, project: Project) -> Path:
     return target or folder
 
 
+def _formula_to_mm(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert the formula inputs of a project saved when they were in metres."""
+    out = dict(data)
+    for key in (*WINDOW_KEYS, "fc_x", "fc_y", *(k for k in data if str(k).startswith("fp_"))):
+        try:
+            out[key] = repr(float(data[key]) * 1000)
+        except (KeyError, TypeError, ValueError):
+            continue
+    if isinstance(data.get("implicit_f"), str):
+        with contextlib.suppress(ValueError):
+            out["implicit_f"] = rescale_variables(data["implicit_f"], 1e-3)
+    return out
+
+
 def _check_settings(data: Any) -> dict[str, Any]:
     """Known settings with the types the forms use; missing ones keep their defaults."""
     if not isinstance(data, Mapping):
@@ -163,6 +178,8 @@ def _check_settings(data: Any) -> dict[str, Any]:
         data = {**data, "formula_shape": "custom"}
         for key, text in zip(WINDOW_KEYS, window.replace(",", " ").split(), strict=False):
             data[key] = text
+    if "formula_units" not in data:
+        data = _formula_to_mm(data)
     for key, default in settings.items():
         value = data.get(key, default)
         if isinstance(default, list):

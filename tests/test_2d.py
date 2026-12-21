@@ -172,3 +172,35 @@ def test_vtk_reader_loads_2d(tmp_path: Path) -> None:
     reader.load_boundary_patch = False
     block = reader.read()["Base"][0]
     assert block.threshold(0.5, scalars="CellMask").n_cells == result.mesh.n_cells
+
+
+def test_implicit_region_in_millimetres_matches_metres() -> None:
+    in_m = api.load_geometry(_job(ELLIPSE))
+    in_mm = api.load_geometry(
+        api.job_from_dict(
+            {
+                "input": {
+                    "dimension": 2,
+                    "implicit": {
+                        "f": "x**2/200**2 + y**2/100**2 - 1",
+                        "window": [-250, 250, -150, 150],
+                        "units": "mm",
+                    },
+                },
+                "grid": {"h": 0.01},
+            }
+        )
+    )
+    assert isinstance(in_m, api.PolyRegion)
+    assert isinstance(in_mm, api.PolyRegion)
+    assert in_mm.area() == pytest.approx(in_m.area(), rel=1e-3)
+    with pytest.raises(ValueError, match="unit"):
+        api.job_from_dict(
+            {
+                "input": {
+                    "dimension": 2,
+                    "implicit": {"f": "x", "window": [-1, 1, -1, 1], "units": "parsec"},
+                },
+                "grid": {"h": 0.1},
+            }
+        ).validate()
