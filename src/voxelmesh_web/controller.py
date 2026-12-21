@@ -71,6 +71,7 @@ def view_state() -> dict[str, Any]:
         "message": "",
         "error": "",
         "model_info": "",
+        "frame_axes": [1, 0, 0, 0, 1, 0, 0, 0, 1],
         "watertight": "",
         "face_ids": [],
         "plot_svg": "",
@@ -160,6 +161,7 @@ class Controller:
             try:
                 job = job_from_state(self.state)
                 frame = api.make_frame(job.frame, self.geometry)
+                self.state["frame_axes"] = [float(v) for v in frame.axes.ravel()]
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
                     self.scene.show_frame(frame, grid, job.grid.breakpoints)

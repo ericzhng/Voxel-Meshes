@@ -11,7 +11,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 from collections.abc import Callable
 from typing import Any
 
-from trame.widgets import html
+from trame.widgets import client, html
 from trame.widgets import vuetify3 as v3
 
 ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf"
@@ -195,6 +195,79 @@ def build_project_dialogs(actions: dict[str, Callable[..., Any]]) -> None:
                     ": trigger('project_new')"
                 ),
             )
+
+
+_GIZMO_COLORS = ("#e5484d", "#46a758", "#3e63dd")  # e1, e2, e3: red, green, blue
+_GIZMO_SIZE = 64
+
+
+def _gizmo_svg() -> str:
+    half = _GIZMO_SIZE // 2
+    box = f"{-half} {-half} {_GIZMO_SIZE} {_GIZMO_SIZE}"
+    parts = [f'<svg width="{_GIZMO_SIZE}" height="{_GIZMO_SIZE}" viewBox="{box}">']
+    parts.append('<circle r="30" fill="#ffffff" fill-opacity="0.35"/>')
+    for i, color in enumerate(_GIZMO_COLORS):
+        parts.append(
+            f'<g id="gizmo-{i}"><line stroke="{color}" stroke-width="2.5" stroke-linecap="round"/>'
+            f'<circle r="7" fill="{color}"/>'
+            '<text text-anchor="middle" dy="3.5" font-size="10" font-weight="700" fill="#fff" '
+            f'font-family="sans-serif">{i + 1}</text></g>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+# Draws the frame axes (state ``frame_axes``) as seen by the browser camera, like Blender's
+# navigation gizmo. The browser renders the scene itself, so it is done here and not by VTK.
+_GIZMO_SCRIPT = """
+(() => {
+  const reach = 22;
+  let last = "";
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
+  const tick = () => {
+    requestAnimationFrame(tick);
+    const t = window.trame;
+    const view = t && t.refs && t.refs.view;
+    const camera = view && view.getCamera ? view.getCamera() : null;
+    const axes = t && t.state ? t.state.get("frame_axes") : null;
+    if (!camera || !axes || !document.getElementById("gizmo-0")) return;
+    const key = JSON.stringify([camera.position, camera.focalPoint, camera.viewUp, axes]);
+    if (key === last) return;
+    last = key;
+    const forward = unit(camera.focalPoint.map((v, i) => v - camera.position[i]));
+    const right = unit(cross(forward, camera.viewUp));
+    const up = cross(right, forward);
+    const items = [0, 1, 2].map((i) => {
+      const a = axes.slice(3 * i, 3 * i + 3);
+      return { i, x: dot(a, right) * reach, y: -dot(a, up) * reach, depth: dot(a, forward) };
+    });
+    items.sort((p, q) => q.depth - p.depth);  // far axes first, so near ones are drawn on top
+    for (const { i, x, y, depth } of items) {
+      const g = document.getElementById("gizmo-" + i);
+      g.parentNode.appendChild(g);
+      g.setAttribute("opacity", depth > 0.05 ? "0.55" : "1");
+      const line = g.querySelector("line");
+      line.setAttribute("x2", x); line.setAttribute("y2", y);
+      g.querySelector("circle").setAttribute("transform", `translate(${x} ${y})`);
+      g.querySelector("text").setAttribute("transform", `translate(${x} ${y})`);
+    }
+  };
+  tick();
+})();
+"""
+
+
+def build_axes_gizmo() -> None:
+    """Small frame axes at the bottom left of the 3D view; they turn with the camera."""
+    client.Script(_GIZMO_SCRIPT)
+    html.Div(
+        v_html=("gizmo_svg", _gizmo_svg()),
+        v_if="model_info",
+        title="Frame axes 1, 2, 3 = e1, e2, e3",
+        style="position:absolute;left:10px;bottom:10px;z-index:2;pointer-events:none",
+    )
 
 
 def _tool(icon: str, tip: str, **extra: Any) -> None:

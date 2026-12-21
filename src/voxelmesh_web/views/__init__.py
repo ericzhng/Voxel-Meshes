@@ -10,6 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 from voxelmesh_web.views.panels import build_drawer
 from voxelmesh_web.views.shell import (
+    build_axes_gizmo,
     build_project_dialogs,
     build_status_bar,
     build_toolbar,
@@ -17,6 +18,7 @@ from voxelmesh_web.views.shell import (
 )
 
 __all__ = [
+    "build_axes_gizmo",
     "build_drawer",
     "build_project_dialogs",
     "build_status_bar",

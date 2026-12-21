@@ -31,6 +31,7 @@ from voxelmesh_web.state import (
     mesh_dimension,
 )
 from voxelmesh_web.views import (
+    build_axes_gizmo,
     build_drawer,
     build_project_dialogs,
     build_status_bar,
@@ -348,6 +349,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             html.Div(style="position:relative;width:100%;height:calc(100vh - 78px)"),
         ):
             build_view_tools(actions)
+            build_axes_gizmo()
             view["view"] = vtk_widgets.VtkLocalView(
                 scene.plotter.render_window,
                 ref="view",
