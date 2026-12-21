@@ -141,22 +141,29 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
     with html.Div(v_if="source === 'file'"):
         _model_card()
         # The input clears itself after each upload, so the name is shown only by the card.
-        with html.Div(classes="d-flex align-center mb-3", style="gap:8px"):
+        # A full-width button face with the real (invisible) file input laid over it, so a click
+        # or a dropped file anywhere on the button reaches the input.
+        with html.Div(
+            classes="mb-3", style="position:relative;height:40px;cursor:pointer;overflow:hidden"
+        ):
+            v3.VBtn(
+                "{{ file_path ? 'Replace model file' : 'Choose a model file' }}",
+                block=True,
+                height="40",
+                variant=("file_path ? 'outlined' : 'flat'",),
+                color="primary",
+                prepend_icon=("file_path ? 'mdi-swap-horizontal' : 'mdi-folder-open-outline'",),
+                style="pointer-events:none;letter-spacing:0.02em;text-transform:none",
+            )
             v3.VFileInput(
                 v_model=("upload", None),
                 accept=ACCEPT,
-                hide_input=True,
-                prepend_icon=(
-                    "file_path ? 'mdi-file-replace-outline' : 'mdi-folder-open-outline'",
-                ),
+                clearable=False,
+                prepend_icon="",
                 hide_details=True,
                 density="compact",
-                classes="flex-grow-0",
                 title=("file_path ? 'Replace model file' : 'Choose a model file'",),
-            )
-            html.Span(
-                "{{ file_path ? 'Replace model file' : 'Choose a model file' }}",
-                classes="text-body-2",
+                style="position:absolute;inset:0;opacity:0;cursor:pointer",
             )
         with html.Div(v_if="file_path"):
             _heading("Import options")
