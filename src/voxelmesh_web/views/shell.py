@@ -245,6 +245,19 @@ _OVERLAY_SCRIPT = """
       g.querySelector("text").setAttribute("transform", `translate(${x} ${y})`);
     }
   };
+  // A tick such as "-2.5e-05" as MathML: a true minus sign and "-2.5 x 10^-5".
+  const math = (text) => {
+    const m = /^(-?)(\\d+(?:\\.\\d+)?)(?:e([+-]?)(\\d+))?(?: ([A-Za-z]+))?$/.exec(text);
+    if (!m) return "";
+    const sign = m[1] ? "<mo>\\u2212</mo>" : "";
+    let body = sign + "<mn>" + m[2] + "</mn>";
+    if (m[4] !== undefined) {
+      const power = (m[3] === "-" ? "\\u2212" : "") + String(parseInt(m[4], 10));
+      body += "<mo>\\u00d7</mo><msup><mn>10</mn><mn>" + power + "</mn></msup>";
+    }
+    if (m[5]) body += "<mtext>\\u2009" + m[5] + "</mtext>";
+    return "<math><mrow>" + body + "</mrow></math>";
+  };
   const ticks = (camera, list, forward, right, up, axes, center) => {
     const layer = document.getElementById("tick-layer");
     if (!layer) return;
@@ -254,8 +267,9 @@ _OVERLAY_SCRIPT = """
       layer.replaceChildren();
       labels = list.map((tick) => {
         const el = document.createElement("span");
-        el.textContent = tick.t;
-        el.style.cssText = "position:absolute;font:11px sans-serif;white-space:nowrap;" +
+        el.innerHTML = math(tick.t);
+        el.style.cssText = "position:absolute;font:13px 'Cambria Math','STIX Two Math',serif;" +
+          "white-space:nowrap;" +
           "transform:translate(-50%,-50%);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;" +
           "color:" + colors[tick.a];
         layer.appendChild(el);
