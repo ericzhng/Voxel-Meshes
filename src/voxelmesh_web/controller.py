@@ -66,6 +66,7 @@ VIEW_KEYS = (
     "clip_axis",
     "clip_position",
     "show_overlay",
+    "show_tris",
     "show_pinch",
     "show_grid",
     "show_bbox",
@@ -137,6 +138,7 @@ def view_state() -> dict[str, Any]:
         "clip_axis": 0,
         "clip_position": 0.5,
         "show_overlay": False,
+        "show_tris": False,
         "show_pinch": True,
         "show_grid": True,
         "show_bbox": False,
@@ -181,6 +183,7 @@ class Controller:
         self.result: api.MeshResult | None = None
         self._picked = np.empty((0, 3))
         self._loaded: tuple[Any, ...] = ()
+        self._tessellation: tuple[tuple[Any, ...], api.TriSurface] | None = None
         self.upload_dir = Path(tempfile.mkdtemp(prefix="voxelmesh-"))
         self.projects = project.projects_dir()
         state["projects_dir"] = str(self.projects)
@@ -218,6 +221,10 @@ class Controller:
         if self.geometry is not None:
             if mesh is None or self.state["show_overlay"]:
                 self.scene.show_geometry(self.geometry, overlay=mesh is not None)
+            if self.state["show_tris"]:
+                surface = self._tessellated()
+                if surface is not None:
+                    self.scene.show_triangles(surface)
             try:
                 job = job_from_state(self.state)
                 frame = api.make_frame(job.frame, self.geometry)
@@ -239,6 +246,27 @@ class Controller:
             self.scene.look_at(frame)
             self.state["ortho"] = self.scene.parallel
         self._refresh()
+
+    def _tessellated(self) -> api.TriSurface | None:
+        """Triangles the importer makes of a model file, or ``None`` for a formula.
+
+        A 2D file is reduced to its outline on load, so its surface is read again; the result
+        is kept until the input settings change.
+        """
+        if isinstance(self.geometry, api.TriSurface):
+            return self.geometry
+        if self.state["source"] != "file" or not str(self.state["file_path"]).strip():
+            return None
+        key = self._geometry_key()
+        if self._tessellation is None or self._tessellation[0] != key:
+            spec = job_from_state(self.state).input
+            assert spec.path is not None
+            surface = api.load_surface(spec.path, spec.units, spec.chord_tolerance)
+            factors = np.asarray(spec.scale, dtype=np.float64)
+            if np.any(factors != 1.0):
+                surface = surface.scaled(factors)
+            self._tessellation = (key, surface)
+        return self._tessellation[1]
 
     def _show_guides(self, frame: api.Frame) -> None:
         """Measuring grid with tick labels and the bounding box of the model."""

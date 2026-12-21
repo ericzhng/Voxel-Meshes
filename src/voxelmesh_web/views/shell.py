@@ -535,6 +535,13 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             color=("show_overlay ? 'primary' : undefined",),
         )
         _tool(
+            "mdi-triangle-outline",
+            "Show the triangles the model file is meshed into",
+            v_if="source == 'file'",
+            click="show_tris = !show_tris",
+            color=("show_tris ? 'primary' : undefined",),
+        )
+        _tool(
             "mdi-content-cut",
             "Cut the mesh open",
             v_if="dimension == 3",

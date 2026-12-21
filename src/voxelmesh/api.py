@@ -15,7 +15,7 @@ from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.grid import RectilinearGrid
-from voxelmesh.io.load import detect_dimension
+from voxelmesh.io.load import detect_dimension, load_surface
 from voxelmesh.io.project import load_project, save_project
 from voxelmesh.mesh.topology import boundary_faces, face_edges
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
@@ -53,6 +53,7 @@ __all__ = [
     "load_geometry",
     "load_job",
     "load_project",
+    "load_surface",
     "make_frame",
     "make_grid",
     "read_cgns",

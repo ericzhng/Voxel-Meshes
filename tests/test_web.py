@@ -732,3 +732,30 @@ def test_model_scale_rejects_bad_text(tmp_path: Path, bad: str) -> None:
     session.state["scale_y"] = bad
     with pytest.raises(ValueError, match="scale Y"):
         job_from_state(session.state)
+
+
+def test_show_triangles_of_a_2d_model_file(tmp_path: Path) -> None:
+    pytest.importorskip("gmsh")
+    import gmsh
+
+    path = tmp_path / "ellipse.step"
+    gmsh.initialize(readConfigFiles=False, interruptible=False)
+    try:
+        gmsh.model.add("e")
+        gmsh.model.occ.addDisk(0, 0, 0, 50, 30)
+        gmsh.model.occ.synchronize()
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    session = Controller({}, Scene())
+    session.state.update(source="file", file_path=str(path), dimension=2)
+    session.load()
+    assert isinstance(session.geometry, PolyRegion)
+    session.state["show_tris"] = True
+    session.redraw()
+    actors: Any = session.scene.plotter.renderer.actors if session.scene else {}
+    assert actors["tris"].visibility
+    assert actors["tris"].mapper.dataset.n_cells > 100
+    session.state["show_tris"] = False
+    session.redraw()
+    assert not actors["tris"].visibility

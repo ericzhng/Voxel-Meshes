@@ -265,6 +265,20 @@ class Scene:
                 line_width=3,
             )
 
+    def show_triangles(self, surface: api.TriSurface) -> None:
+        """Triangles of a model file with their edges, over the model."""
+        faces = np.column_stack([np.full(len(surface.triangles), 3), surface.triangles])
+        data = pv.PolyData(surface.vertices, faces=faces.ravel())
+        self._put(
+            "tris",
+            data,
+            color="#d9e2ec",
+            show_edges=True,
+            edge_color="#486581",
+            line_width=1,
+            lighting=False,
+        )
+
     def show_bbox(
         self, frame: api.Frame, low: NDArray[np.float64], high: NDArray[np.float64]
     ) -> None:
