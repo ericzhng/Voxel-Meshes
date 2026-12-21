@@ -245,7 +245,7 @@ _OVERLAY_SCRIPT = """
       g.querySelector("text").setAttribute("transform", `translate(${x} ${y})`);
     }
   };
-  const ticks = (camera, list, forward, right, up) => {
+  const ticks = (camera, list, forward, right, up, axes, center) => {
     const layer = document.getElementById("tick-layer");
     if (!layer) return;
     const key = JSON.stringify(list);
@@ -271,9 +271,17 @@ _OVERLAY_SCRIPT = """
       const el = labels[i];
       const visible = half > 0 && (depth > 0 || camera.parallelProjection);
       if (!visible) { el.style.display = "none"; return; }
+      // Move the label off its grid line, away from the model, so that the labels of the
+      // different axes do not pile up where the lines meet.
+      const a = axes.slice(3 * tick.a, 3 * tick.a + 3);
+      const dx = dot(a, right), dy = -dot(a, up), n = Math.hypot(dx, dy);
+      if (n < 0.2) { el.style.display = "none"; return; }  // axis seen end on: labels coincide
+      const c = tick.p.map((q, k) => q - center[k]);
+      let nx = -dy / n, ny = dx / n;
+      if (nx * dot(c, right) - ny * dot(c, up) < 0) { nx = -nx; ny = -ny; }
       el.style.display = "";
-      el.style.left = ((dot(v, right) / (half * w / h) + 1) / 2 * w) + "px";
-      el.style.top = ((1 - dot(v, up) / half) / 2 * h) + "px";
+      el.style.left = ((dot(v, right) / (half * w / h) + 1) / 2 * w + 14 * nx) + "px";
+      el.style.top = ((1 - dot(v, up) / half) / 2 * h + 14 * ny) + "px";
     });
   };
   const tick = () => {
@@ -283,8 +291,9 @@ _OVERLAY_SCRIPT = """
     const camera = view && view.getCamera ? view.getCamera() : null;
     if (!camera || !t.state) return;
     const axes = t.state.get("frame_axes"), list = t.state.get("grid_ticks") || [];
+    const center = t.state.get("grid_center") || [0, 0, 0];
     const layer = document.getElementById("tick-layer");
-    const key = JSON.stringify([camera, axes, list, layer && layer.clientWidth,
+    const key = JSON.stringify([camera, axes, center, list, layer && layer.clientWidth,
                                 layer && layer.clientHeight]);
     if (key === last) return;
     last = key;
@@ -292,7 +301,7 @@ _OVERLAY_SCRIPT = """
     const right = unit(cross(forward, camera.viewUp));
     const up = cross(right, forward);
     gizmo(camera, axes, forward, right, up);
-    ticks(camera, list, forward, right, up);
+    ticks(camera, list, forward, right, up, axes, center);
   };
   tick();
 })();

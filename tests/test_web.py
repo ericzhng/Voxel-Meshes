@@ -468,6 +468,7 @@ def test_guides_have_tick_labels_and_bbox(tmp_path: Path) -> None:
     assert session.state["grid_step"] == "Grid 5 mm"
     labels = {(t["a"], t["t"]) for t in session.state["grid_ticks"]}
     assert {(0, "0"), (0, "40"), (2, "20")} <= labels
+    assert session.state["grid_center"] == pytest.approx([0.02, 0.015, 0.01])
     assert session.state["bbox_size"] == ""
     session.state["show_bbox"] = True
     session.redraw()

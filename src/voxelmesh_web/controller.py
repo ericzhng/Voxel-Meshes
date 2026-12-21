@@ -97,6 +97,7 @@ def view_state() -> dict[str, Any]:
         "grid_step": "",
         "bbox_size": "",
         "grid_ticks": [],
+        "grid_center": [0.0, 0.0, 0.0],
         "pick_mode": "",
         "picked_count": 0,
         "set_name": "",
@@ -221,6 +222,7 @@ class Controller:
                         }
                     )
         self.state["grid_ticks"] = ticks
+        self.state["grid_center"] = [float(v) for v in frame.to_global(((low + high) / 2)[None])[0]]
         self.state["bbox_size"] = ""
         if self.state["show_bbox"]:
             self.scene.show_bbox(frame, low, high)
