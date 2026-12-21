@@ -460,6 +460,13 @@ def _scale_menu() -> None:
             )
 
 
+_GEOM_MODES = (
+    ("wire", "mdi-vector-square", "Show the model as wireframe (CAD edges)"),
+    ("surface", "mdi-square", "Show the model as a shaded surface"),
+    ("triangles", "mdi-triangle-outline", "Show the triangles the model file is meshed into"),
+)
+
+
 def _tool(icon: str, tip: str, **extra: Any) -> None:
     v3.VBtn(icon=icon, title=tip, size="small", variant="text", **extra)
 
@@ -534,13 +541,17 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             click="show_overlay = !show_overlay",
             color=("show_overlay ? 'primary' : undefined",),
         )
-        _tool(
-            "mdi-triangle-outline",
-            "Show the triangles the model file is meshed into",
+        with v3.VBtnToggle(
+            v_model=("geom_mode",),
+            mandatory=True,
+            density="compact",
+            variant="text",
+            color="primary",
+            classes="mx-1",
             v_if="source == 'file'",
-            click="show_tris = !show_tris",
-            color=("show_tris ? 'primary' : undefined",),
-        )
+        ):
+            for value, icon, tip in _GEOM_MODES:
+                v3.VBtn(value=value, icon=icon, title=tip, size="small")
         _tool(
             "mdi-content-cut",
             "Cut the mesh open",

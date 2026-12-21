@@ -108,6 +108,28 @@ def geometry_data(geometry: api.Geometry) -> pv.PolyData:
     return data
 
 
+def feature_edges(surface: api.TriSurface) -> pv.PolyData:
+    """CAD edges of a surface: open edges and edges between faces of different tags.
+
+    Returns:
+        Line segments with a ``tag`` cell array.
+    """
+    f = surface.triangles
+    edges = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    tags = np.tile(surface.face_tag, 3)
+    unique, inverse, count = np.unique(edges, axis=0, return_inverse=True, return_counts=True)
+    inverse = inverse.reshape(-1)
+    low = np.full(len(unique), np.iinfo(np.int64).max)
+    high = np.full(len(unique), np.iinfo(np.int64).min)
+    np.minimum.at(low, inverse, tags)
+    np.maximum.at(high, inverse, tags)
+    keep = (count == 1) | (low != high)
+    lines = np.column_stack([np.full(int(keep.sum()), 2), unique[keep]])
+    data = pv.PolyData(surface.vertices, lines=lines.ravel())
+    data.cell_data["tag"] = low[keep]
+    return data
+
+
 def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) -> pv.PolyData:
     """Visible quads of the kept cells with ``fraction`` and ``pinch`` cell arrays.
 
@@ -250,34 +272,53 @@ class Scene:
                 actor.mapper.scalar_range = actor.mapper.dataset.get_data_range(style["scalars"])
         actor.visibility = True
 
-    def show_geometry(self, geometry: api.Geometry, overlay: bool = False) -> None:
-        """Model coloured by CAD face, or as a faint wireframe over the result."""
-        data = geometry_data(geometry)
+    def show_geometry(
+        self,
+        geometry: api.Geometry,
+        overlay: bool = False,
+        mode: str = "surface",
+        surface: api.TriSurface | None = None,
+    ) -> None:
+        """Model as CAD edges, a shaded surface or its triangles, or a faint wireframe overlay.
+
+        Args:
+            geometry: Surface or region.
+            overlay: Draw a faint wireframe over a mesh instead; ``mode`` is ignored.
+            mode: ``"wire"`` (CAD edges), ``"surface"`` or ``"triangles"`` (surface with edges).
+            surface: Triangles of the model file; a 2D region has none of its own. Without it
+                every mode shows the outline.
+        """
         if overlay:
-            self._put("outline", data, style="wireframe", color="gray", opacity=0.4)
-        else:
             self._put(
-                "geom",
-                data,
+                "outline", geometry_data(geometry), style="wireframe", color="gray", opacity=0.4
+            )
+            return
+        if mode == "wire" or surface is None:
+            data = geometry_data(geometry)
+            if isinstance(geometry, api.TriSurface):
+                data = feature_edges(geometry)
+            self._put(
+                "geom", data, scalars="tag", cmap="tab20", show_scalar_bar=False, line_width=3
+            )
+        elif mode == "triangles":
+            self._put(
+                "geom_tris",
+                geometry_data(surface),
                 scalars="tag",
                 cmap="tab20",
                 show_scalar_bar=False,
-                line_width=3,
+                show_edges=True,
+                edge_color="#486581",
+                line_width=1,
             )
-
-    def show_triangles(self, surface: api.TriSurface) -> None:
-        """Triangles of a model file with their edges, over the model."""
-        faces = np.column_stack([np.full(len(surface.triangles), 3), surface.triangles])
-        data = pv.PolyData(surface.vertices, faces=faces.ravel())
-        self._put(
-            "tris",
-            data,
-            color="#d9e2ec",
-            show_edges=True,
-            edge_color="#486581",
-            line_width=1,
-            lighting=False,
-        )
+        else:
+            self._put(
+                "geom_surf",
+                geometry_data(surface),
+                scalars="tag",
+                cmap="tab20",
+                show_scalar_bar=False,
+            )
 
     def show_bbox(
         self, frame: api.Frame, low: NDArray[np.float64], high: NDArray[np.float64]

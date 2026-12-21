@@ -66,7 +66,7 @@ VIEW_KEYS = (
     "clip_axis",
     "clip_position",
     "show_overlay",
-    "show_tris",
+    "geom_mode",
     "show_pinch",
     "show_grid",
     "show_bbox",
@@ -138,7 +138,7 @@ def view_state() -> dict[str, Any]:
         "clip_axis": 0,
         "clip_position": 0.5,
         "show_overlay": False,
-        "show_tris": False,
+        "geom_mode": "surface",
         "show_pinch": True,
         "show_grid": True,
         "show_bbox": False,
@@ -220,11 +220,12 @@ class Controller:
         mesh = self.result.mesh if self.result else None
         if self.geometry is not None:
             if mesh is None or self.state["show_overlay"]:
-                self.scene.show_geometry(self.geometry, overlay=mesh is not None)
-            if self.state["show_tris"]:
-                surface = self._tessellated()
-                if surface is not None:
-                    self.scene.show_triangles(surface)
+                self.scene.show_geometry(
+                    self.geometry,
+                    overlay=mesh is not None,
+                    mode=str(self.state["geom_mode"]),
+                    surface=self._tessellated(),
+                )
             try:
                 job = job_from_state(self.state)
                 frame = api.make_frame(job.frame, self.geometry)

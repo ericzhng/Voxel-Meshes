@@ -734,7 +734,7 @@ def test_model_scale_rejects_bad_text(tmp_path: Path, bad: str) -> None:
         job_from_state(session.state)
 
 
-def test_show_triangles_of_a_2d_model_file(tmp_path: Path) -> None:
+def test_geometry_display_modes_of_a_2d_model_file(tmp_path: Path) -> None:
     pytest.importorskip("gmsh")
     import gmsh
 
@@ -751,11 +751,16 @@ def test_show_triangles_of_a_2d_model_file(tmp_path: Path) -> None:
     session.state.update(source="file", file_path=str(path), dimension=2)
     session.load()
     assert isinstance(session.geometry, PolyRegion)
-    session.state["show_tris"] = True
-    session.redraw()
-    actors: Any = session.scene.plotter.renderer.actors if session.scene else {}
-    assert actors["tris"].visibility
-    assert actors["tris"].mapper.dataset.n_cells > 100
-    session.state["show_tris"] = False
-    session.redraw()
-    assert not actors["tris"].visibility
+    assert session.scene is not None
+    for mode, name, cells in (
+        ("wire", "geom", 1),
+        ("surface", "geom_surf", 100),
+        ("triangles", "geom_tris", 100),
+    ):
+        session.state["geom_mode"] = mode
+        session.redraw()
+        actors: Any = session.scene.plotter.renderer.actors
+        assert actors[name].visibility
+        assert actors[name].mapper.dataset.n_cells >= cells
+        for other in {"geom", "geom_surf", "geom_tris"} - {name}:
+            assert other not in actors or not actors[other].visibility
