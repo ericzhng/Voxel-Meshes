@@ -138,7 +138,7 @@ def test_cgnscheck_accepts_named_sets(tmp_path: Path, dimension: int) -> None:
 def test_file_attributes_follow_adf_mapping(tmp_path: Path) -> None:
     write_cgns(tmp_path / "a.cgns", api.run(_job(tmp_path)).mesh)
     with h5py.File(tmp_path / "a.cgns") as file:
-        zone = file["Base/voxels"]
+        zone: Any = file["Base/voxels"]
         assert bytes(zone.attrs["label"]) == b"Zone_t"
         assert bytes(zone.attrs["type"]) == b"I4"
         assert " data" in zone

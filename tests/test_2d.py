@@ -16,6 +16,7 @@ from voxelmesh import api
 from voxelmesh.export import read_cgns, write_cgns
 from voxelmesh.geometry import TriSurface, shapes
 from voxelmesh.geometry.implicit import implicit_loops
+from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.section import region_from_planar_surface, slice_surface
 from voxelmesh.io.stl import write_stl
 from voxelmesh.voxelize.fraction2d import fraction_2d
@@ -69,6 +70,7 @@ def test_fraction_2d_matches_brute_force() -> None:
 )
 def test_disc_ellipse_annulus_area(f: str, area: float) -> None:
     result = api.run(_job(f, h=0.005))
+    assert isinstance(result.geometry, PolyRegion)
     assert result.geometry.area() == pytest.approx(area, rel=1e-4)
     assert result.statistics["volume"] == pytest.approx(area, rel=1e-2)
     fraction = result.mesh.fraction.astype(float)

@@ -7,6 +7,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ from vtkmodules.vtkRenderingCore import vtkCamera
 
 from voxelmesh import api
 from voxelmesh.geometry import shapes
+from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.io.stl import write_stl
 from voxelmesh_web import picking, project
 from voxelmesh_web.app import create_server
@@ -245,7 +247,7 @@ def test_scene_reuses_its_actors(tmp_path: Path) -> None:
     session = _session(tmp_path)
     session.scene = Scene()
     session.apply()
-    actors = session.scene.plotter.renderer.actors
+    actors: Any = session.scene.plotter.renderer.actors
     first = actors["mesh"]
     session.state.update(clip_enabled=True, clip_axis=0, clip_position=0.5)
     session.redraw()
@@ -288,6 +290,7 @@ def test_project_reopens_with_settings_view_and_model(tmp_path: Path) -> None:
     session.apply()
     session.state.update(set_type="normal", set_value="+e3", set_name="lid", clip_enabled=True)
     session.add_rule_set()
+    assert session.result is not None
     cells = session.result.mesh.n_cells
     session.check_unsaved()
     assert session.state["unsaved"]
@@ -324,6 +327,7 @@ def test_project_reopens_with_settings_view_and_model(tmp_path: Path) -> None:
     assert other.state["h"] == "10"
     assert not other.state["unsaved"]
     other.apply()
+    assert other.result is not None
     assert other.result.mesh.n_cells == cells
     assert [s["name"] for s in other.state["sets"]] == ["lid"]
     other.check_unsaved()
@@ -513,7 +517,9 @@ def test_custom_formula_is_in_millimetres() -> None:
     )
     back = state_from_job(metres)
     assert back["fw_x1"] == "150.0"
-    assert api.load_geometry(job_from_state(back)).area() == pytest.approx(np.pi * 0.1**2, rel=2e-3)
+    region = api.load_geometry(job_from_state(back))
+    assert isinstance(region, PolyRegion)
+    assert region.area() == pytest.approx(np.pi * 0.1**2, rel=2e-3)
 
 
 def test_project_saved_with_metre_formula_opens_in_millimetres() -> None:

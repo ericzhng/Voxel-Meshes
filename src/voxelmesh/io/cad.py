@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.spatial import cKDTree
+from scipy.spatial import KDTree
 
 from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.region import PolyRegion
@@ -225,7 +225,7 @@ def read_cad_face(
     region = region_from_planar_surface(TriSurface.create(points, triangles), towards)
     middles = np.concatenate([points[line].mean(axis=1) for line in lines])
     owners = np.concatenate([np.full(len(x), t) for t, x in zip(curves, lines, strict=True)])
-    _, nearest = cKDTree(middles).query(region.vertices[region.segments].mean(axis=1))
+    _, nearest = KDTree(middles).query(region.vertices[region.segments].mean(axis=1))
     return PolyRegion(
         region.vertices,
         region.segments,

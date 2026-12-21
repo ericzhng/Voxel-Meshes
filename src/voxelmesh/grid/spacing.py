@@ -10,6 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 import math
 from collections.abc import Callable
+from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -42,10 +43,10 @@ def _tanh_nodes(n: int, ds0: float, ds1: float) -> NDArray[np.float64]:
     a, b = math.sqrt(s0 / s1), math.sqrt(s0 * s1)
     t = np.linspace(0.0, 1.0, n + 1)
     if b > 1.0 + 1e-6:
-        delta = brentq(lambda d: math.sinh(d) / d - b, 1e-6, 700.0)
+        delta = cast(float, brentq(lambda d: math.sinh(d) / d - b, 1e-6, 700.0))
         u = 0.5 * (1.0 + np.tanh(delta * (t - 0.5)) / math.tanh(delta / 2))
     elif b < 1.0 - 1e-6:
-        delta = brentq(lambda d: math.sin(d) / d - b, 1e-6, math.pi - 1e-9)
+        delta = cast(float, brentq(lambda d: math.sin(d) / d - b, 1e-6, math.pi - 1e-9))
         u = 0.5 * (1.0 + np.tan(delta * (t - 0.5)) / math.tan(delta / 2))
     else:
         u = t

@@ -10,7 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import h5py
 import numpy as np
@@ -240,7 +240,7 @@ def write_cgns(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with h5py.File(path, "w", libver=("earliest", "v110"), track_order=True) as file:
-        mark(file["/"], "HDF5 MotherNode", "Root Node of HDF5 File", "MT")
+        mark(cast(h5py.Group, file["/"]), "HDF5 MotherNode", "Root Node of HDF5 File", "MT")
         file.create_dataset(" format", data=np.frombuffer(b"IEEE_LITTLE_32\0", np.int8))
         version = f"HDF5 Version {h5py.version.hdf5_version}".encode().ljust(33, b"\0")
         file.create_dataset(" hdf5version", data=np.frombuffer(version, np.int8))

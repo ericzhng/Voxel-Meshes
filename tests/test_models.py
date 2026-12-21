@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from voxelmesh import api
+from voxelmesh.geometry.model import TriSurface
 
 pytest.importorskip("gmsh")
 pytestmark = pytest.mark.cad
@@ -41,5 +42,6 @@ def test_model_meshes(model_dir: Path, name: str) -> None:
     assert result.mesh.n_cells > 0
     assert abs(result.statistics["volume_error_percent"]) < 3.0
     if measure is not None:
-        exact = result.geometry.exact_volume if dimension == 3 else result.geometry.exact_area
+        geometry = result.geometry
+        exact = geometry.exact_volume if isinstance(geometry, TriSurface) else geometry.exact_area
         assert exact == pytest.approx(measure * 10.0 ** (-3 * dimension), rel=1e-3)

@@ -83,9 +83,12 @@ class Surface:
         self, start: NDArray[np.float64], stop: NDArray[np.float64]
     ) -> tuple[int, NDArray[np.float64]] | None:
         """Cell id and point of the first intersection from ``start`` to ``stop``."""
-        t, sub, cell = mutable(0.0), mutable(0), mutable(0)
+        t: Any = mutable(0.0)
+        sub: Any = mutable(0)
+        cell: Any = mutable(0)
         x, pcoords = [0.0] * 3, [0.0] * 3
-        hit = self._locator.IntersectWithLine(  # type: ignore[call-overload]
+        locator: Any = self._locator
+        hit = locator.IntersectWithLine(
             start.tolist(), stop.tolist(), 1e-12, t, x, pcoords, sub, cell
         )
         if not hit:

@@ -207,7 +207,8 @@ class Scene:
 
     def __init__(self) -> None:
         """Create an off-screen plotter."""
-        self.plotter = pv.Plotter(off_screen=True)
+        # pyvista's Plotter methods are typed through mixins that checkers misread.
+        self.plotter: Any = pv.Plotter(off_screen=True)
         self.plotter.set_background("#f3f5f7")
         self._parallel = False
         # Set when the server moves the camera, so that the browser can follow.

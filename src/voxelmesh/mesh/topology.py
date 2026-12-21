@@ -9,11 +9,12 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy import ndimage
-from scipy.spatial import cKDTree
+from scipy.spatial import KDTree
 
 from voxelmesh.grid import RectilinearGrid
 
@@ -169,8 +170,9 @@ def face_edges(
 
 def count_components(mask: NDArray[np.bool_]) -> tuple[NDArray[np.int32], int]:
     """Label face-connected components; returns the labels and their number."""
-    labels, count = ndimage.label(mask)
-    return np.asarray(labels, dtype=np.int32), int(count)
+    labels = np.zeros(mask.shape, dtype=np.int32)
+    count = ndimage.label(mask, output=labels)
+    return labels, cast(int, count)
 
 
 def drop_small_components(mask: NDArray[np.bool_], min_cells: int) -> NDArray[np.bool_]:
@@ -231,7 +233,7 @@ def nearest_tags(
         normal = np.stack([d[:, 1], -d[:, 0]], axis=1)
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-300)
     k = min(12, len(cloud))
-    distance, found = cKDTree(cloud).query(points, k=k)
+    distance, found = KDTree(cloud).query(points, k=k)
     distance, found = distance.reshape(len(points), k), found.reshape(len(points), k)
     candidates = owner[found]
     alignment = np.einsum("fkd,fd->fk", normal[candidates], normals)

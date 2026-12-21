@@ -51,11 +51,11 @@ def _label(node: Any) -> str:
     return bytes(node.attrs["label"]).split(b"\0")[0].decode()
 
 
-def _data(node: h5py.Group, name: str) -> Any:
+def _data(node: Any, name: str) -> Any:
     return node[name][" data"][()]
 
 
-def _children(node: h5py.Group, label: str) -> list[tuple[str, h5py.Group]]:
+def _children(node: Any, label: str) -> list[tuple[str, Any]]:
     return [
         (name, child)
         for name, child in node.items()
@@ -63,7 +63,7 @@ def _children(node: h5py.Group, label: str) -> list[tuple[str, h5py.Group]]:
     ]
 
 
-def _zone(node: h5py.Group) -> CgnsZone:
+def _zone(node: Any) -> CgnsZone:
     kind = text(_data(node, "ZoneType"))
     coords = node["GridCoordinates"]
     xyz = np.stack([_data(coords, f"Coordinate{a}").T for a in "XYZ"], axis=-1)

@@ -15,6 +15,7 @@ import pytest
 
 from voxelmesh import api
 from voxelmesh.geometry.features import snap_coordinates
+from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.io import load_surface
 from voxelmesh.io.cad import cad_face_ids, read_cad_face
@@ -81,6 +82,7 @@ def test_auto_snap_puts_steps_on_cell_faces(tmp_path: Path) -> None:
     assert np.min(np.abs(grid.nodes[2] - 0.007)) < 1e-12
     # With every face on a grid plane the voxel volume is exact.
     assert result.statistics["volume_error_percent"] == pytest.approx(0.0, abs=1e-6)
+    assert isinstance(result.geometry, TriSurface)
     assert len(result.statistics["patches"]) == len(np.unique(result.geometry.face_tag))
     assert "unassigned" not in result.statistics["patches"]
 

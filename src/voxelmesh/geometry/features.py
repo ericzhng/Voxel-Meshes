@@ -79,6 +79,7 @@ def snap_coordinates(
             local, unique[feature], np.stack([low[feature], high[feature]], axis=1), tol
         )
     else:
+        f = np.empty((0, 3), np.int64)
         area, size = np.empty((0, dim)), np.empty(0)
         found = _straight_edges(local, geometry.segments, geometry.edge_tag[:, None], tol)
     out = []
