@@ -159,6 +159,27 @@ def read_cad(
     )
 
 
+def cad_has_solids(path: Path | str, units: str = "mm") -> bool:
+    """Whether a CAD file holds, or can be sewn into, at least one solid.
+
+    Args:
+        path: STEP, IGES or BREP file.
+        units: Length unit of BREP files.
+
+    Returns:
+        False for loose faces that do not close, such as a flat sketch.
+
+    Raises:
+        ValueError: If the file cannot be read or has no surfaces.
+    """
+    with _session() as gmsh:
+        _import(gmsh, Path(path), units, None)
+        if not gmsh.model.getEntities(3):
+            gmsh.model.occ.healShapes(sewFaces=True, makeSolids=True)
+            gmsh.model.occ.synchronize()
+        return bool(gmsh.model.getEntities(3))
+
+
 def read_cad_face(
     path: Path | str,
     face: int | None = None,

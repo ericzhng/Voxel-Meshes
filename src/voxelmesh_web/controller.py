@@ -23,9 +23,9 @@ from voxelmesh_web import picking, project
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import Scene, set_color
 from voxelmesh_web.state import (
-    MESH_TYPES,
     default_state,
     job_from_state,
+    mesh_dimension,
     parse_numbers,
     state_from_job,
 )
@@ -38,7 +38,7 @@ PRESETS = {
     "ZX": ("0, 1, 0", "0, 0, 1"),
 }
 GEOMETRY_KEYS = (
-    "mesh_type",
+    "model_dim",
     "source",
     "file_path",
     "units",
@@ -184,23 +184,27 @@ class Controller:
         target.write_bytes(content)
         self.state["file_path"] = str(target)
         self.state["source"] = "file"
-        if self.state["mesh_type"] == "area_formula":
-            self.state["mesh_type"] = "area_cad"
+        units, tolerance = self.state["units"], self.state["chord_tolerance"]
+        dimension = api.detect_dimension(target, units, float(tolerance) if tolerance else None)
+        self.state["model_dim"] = dimension
+        if dimension == 2:
+            self.state["slice_enabled"] = False
+        self.state["dimension"] = mesh_dimension(
+            "file", dimension, bool(self.state["slice_enabled"])
+        )
         self.load()
 
     def load(self) -> None:
         """Load and check the geometry of the current input settings."""
         job = job_from_state(self.state)
-        geometry = api.load_geometry(job)
+        geometry = api.load_geometry(job, check=False)
         self.geometry, self.result = geometry, None
         self._loaded = self._geometry_key()
         self._picked = np.empty((0, 3))
         points = geometry.vertices
         extent = " x ".join(f"{v:.4g}" for v in np.ptp(points, axis=0))
         if isinstance(geometry, api.TriSurface):
-            report = api.check_surface(geometry)
-            closed = report.watertight and report.oriented
-            self.state["watertight"] = "watertight" if closed else "not watertight"
+            self.state["watertight"] = "not checked"
             count = f"{len(geometry.triangles)} triangles"
             tags = geometry.face_tag
         else:
@@ -215,6 +219,30 @@ class Controller:
         self.state["stats"] = []
         self.preview_grid()
         self.redraw(reset_camera=True)
+
+    def check_watertight(self) -> None:
+        """Check that a 3D model is closed and consistently oriented.
+
+        Raises:
+            ValueError: If it is not, with advice to repair or replace the model.
+        """
+        geometry = self.geometry
+        if not isinstance(geometry, api.TriSurface):
+            raise ValueError("only a 3D model has to be watertight")
+        report = api.check_surface(geometry)
+        problems = []
+        if not report.watertight:
+            problems.append(f"{report.open_edges} open edge(s) (holes)")
+        if not report.oriented:
+            problems.append(f"{report.misoriented_edges} edge(s) with inconsistent orientation")
+        if problems:
+            self.state["watertight"] = "not watertight"
+            raise ValueError(
+                f"The model is not watertight: {' and '.join(problems)}. "
+                "Repair it in your CAD or mesh tool, or upload a different model."
+            )
+        self.state["watertight"] = "watertight"
+        self.state["message"] = "The model is watertight"
 
     def view(self, name: str) -> None:
         """Show a standard view aligned with the coordinate frame.
@@ -578,11 +606,10 @@ class Controller:
         self.new_project()
         for key, value in content.settings.items():
             self.state[key] = value
-        if "mesh_type" not in content.settings:  # saved before the mesh type selector
-            self.state["mesh_type"] = next(
-                k
-                for k, v in MESH_TYPES.items()
-                if v == (self.state["source"], self.state["dimension"])
+        if not self.state["model_dim"] and (content.model or self.state["source"] == "implicit"):
+            # Saved before the model type was detected.
+            self.state["model_dim"] = (
+                3 if self.state["dimension"] == 3 or self.state["slice_enabled"] else 2
             )
         for key in VIEW_KEYS:
             if key in content.view:

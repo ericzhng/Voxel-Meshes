@@ -23,7 +23,7 @@ from voxelmesh import api
 from voxelmesh_web import picking
 from voxelmesh_web.controller import GEOMETRY_KEYS, VIEW_KEYS, Controller
 from voxelmesh_web.render import Scene
-from voxelmesh_web.state import MESH_TYPES, default_state
+from voxelmesh_web.state import default_state, mesh_dimension
 from voxelmesh_web.views import (
     build_drawer,
     build_project_dialogs,
@@ -218,6 +218,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         ),
         "remove": guarded(session.remove),
         "apply": apply,
+        "check": guarded(session.check_watertight),
         "add_rule": guarded(session.add_rule_set),
         "add_picked": guarded(session.add_picked_set),
         "clear_picked": guarded(session.clear_picked),
@@ -236,9 +237,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_settings(**_: Any) -> None:
         session.check_unsaved()
 
-    @state.change("mesh_type")
-    def on_mesh_type(mesh_type: str, **_: Any) -> None:
-        state.source, state.dimension = MESH_TYPES[mesh_type]
+    @state.change("source", "model_dim", "slice_enabled")
+    def on_model_kind(**_: Any) -> None:
+        state.dimension = mesh_dimension(state.source, state.model_dim, state.slice_enabled)
 
     @state.change("upload")
     def on_upload(upload: Any = None, **_: Any) -> None:

@@ -57,6 +57,21 @@ def check_surface(surface: TriSurface) -> SurfaceReport:
     return SurfaceReport(open_edges, misoriented, surface.volume())
 
 
+def is_planar(surface: TriSurface, rtol: float = 1e-5) -> bool:
+    """Whether all vertices lie on one plane.
+
+    Args:
+        surface: Input surface.
+        rtol: Largest distance from the best-fit plane, relative to the model extent.
+
+    Returns:
+        True for a flat surface, which describes a 2D region rather than a solid.
+    """
+    points = surface.vertices[np.unique(surface.triangles)]
+    spread = np.linalg.svd(points - points.mean(axis=0), compute_uv=False)
+    return bool(spread[0] > 0 and spread[-1] <= rtol * spread[0])
+
+
 def require_closed(surface: TriSurface) -> TriSurface:
     """Return the surface oriented outwards, or raise if it does not bound a solid.
 

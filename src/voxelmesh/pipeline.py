@@ -84,11 +84,13 @@ def _implicit_region(job: MeshJob) -> PolyRegion:
     return PolyRegion(frame.to_global(points), segments, tags, frame.axes[2], dict(TAG_NAMES))
 
 
-def load_geometry(job: MeshJob) -> Geometry:
+def load_geometry(job: MeshJob, check: bool = True) -> Geometry:
     """Load the geometry of a job in global coordinates (m).
 
     Args:
         job: Validated job; its input, and for implicit regions also frame and grid size, are used.
+        check: Require a 3D surface to be closed and consistently oriented. If false, it is
+            returned as read and :func:`run` does the check.
 
     Returns:
         A closed surface in 3D, or a planar region in 2D.
@@ -107,6 +109,8 @@ def load_geometry(job: MeshJob) -> Geometry:
         )
     surface = load_surface(spec.path, spec.units, spec.chord_tolerance)
     if spec.dimension == 3:
+        if not check:
+            return surface
         if job.voxelize.leaky == "winding":
             report = check_surface(surface)
             if not report.watertight:
@@ -245,6 +249,8 @@ def run(
     job.validate()
     report(0.0, "loading geometry")
     geometry = geometry if geometry is not None else load_geometry(job)
+    if isinstance(geometry, TriSurface) and job.voxelize.leaky != "winding":
+        geometry = require_closed(geometry)
     if isinstance(geometry, TriSurface) != (job.input.dimension == 3):
         raise ValueError("geometry does not match input.dimension")
     frame = make_frame(job.frame, geometry)

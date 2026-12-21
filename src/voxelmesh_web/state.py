@@ -19,8 +19,8 @@ AXES = ("e1", "e2", "e3")
 def default_state() -> dict[str, Any]:
     """Initial values of every job-related UI state key. Numbers are form strings."""
     return {
-        "mesh_type": "volume",
         "source": "file",
+        "model_dim": 0,
         "file_path": "",
         "units": "mm",
         "dimension": 3,
@@ -53,11 +53,20 @@ def default_state() -> dict[str, Any]:
     }
 
 
-MESH_TYPES: dict[str, tuple[str, int]] = {
-    "volume": ("file", 3),
-    "area_cad": ("file", 2),
-    "area_formula": ("implicit", 2),
-}
+def mesh_dimension(source: str, model_dim: int, slice_enabled: bool) -> int:
+    """Dimension of the mesh to build.
+
+    Args:
+        source: ``"file"`` or ``"implicit"``.
+        model_dim: Detected dimension of the uploaded model, 0 if there is none yet.
+        slice_enabled: Whether a 3D model is cut by a plane.
+
+    Returns:
+        2 for a formula, a flat model or a plane cut of a 3D model, otherwise 3.
+    """
+    if source == "implicit" or model_dim == 2 or (model_dim == 3 and slice_enabled):
+        return 2
+    return 3
 
 
 def parse_numbers(text: Any, count: int | None = None, label: str = "value") -> list[float]:
@@ -195,11 +204,9 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         refinement=grid["refinement"],
         sets=[{**s, "count": 0} for s in data["sets"]],
     )
-    if source["dimension"] == 2:
-        state["mesh_type"] = "area_cad"
+    state["model_dim"] = 3 if source["dimension"] == 3 or source["slice"] else 2
     if source["implicit"]:
         state.update(
-            mesh_type="area_formula",
             source="implicit",
             implicit_f=source["implicit"]["f"],
             implicit_window=_join(source["implicit"]["window"]),

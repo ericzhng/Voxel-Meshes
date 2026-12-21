@@ -23,7 +23,7 @@ from voxelmesh_web import picking, project
 from voxelmesh_web.app import create_server
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.render import Scene, set_data, voxel_surface
-from voxelmesh_web.state import MESH_TYPES, default_state, job_from_state, state_from_job
+from voxelmesh_web.state import default_state, job_from_state, mesh_dimension, state_from_job
 
 pytestmark = pytest.mark.web
 
@@ -71,16 +71,19 @@ def test_state_to_job_and_back() -> None:
         job_from_state(state)
 
 
-def test_mesh_type_round_trip() -> None:
-    for mesh_type, (source, dimension) in MESH_TYPES.items():
-        state = default_state()
-        state.update(mesh_type=mesh_type, source=source, dimension=dimension, file_path="a.step")
-        assert state_from_job(job_from_state(state))["mesh_type"] == mesh_type
+def test_mesh_dimension_follows_model_and_source() -> None:
+    assert mesh_dimension("file", 0, False) == 3
+    assert mesh_dimension("file", 3, False) == 3
+    assert mesh_dimension("file", 3, True) == 2
+    assert mesh_dimension("file", 2, False) == 2
+    assert mesh_dimension("implicit", 3, False) == 2
 
 
 def test_load_preview_apply_sets_save(tmp_path: Path) -> None:
     session = _session(tmp_path)
     session.load()
+    assert session.state["watertight"] == "not checked"
+    session.check_watertight()
     assert session.state["watertight"] == "watertight"
     assert "24 cells" in session.state["estimate"]
     assert "<svg" in session.state["plot_svg"]
@@ -354,3 +357,34 @@ def test_geometry_reloads_when_input_settings_change(tmp_path: Path) -> None:
     assert not session.needs_load()
     session.state["file_path"] = ""
     assert not session.needs_load()  # nothing to load without a file
+
+
+def _open_box(path: Path) -> None:
+    box = shapes.box((0, 0, 0), (0.04, 0.03, 0.02))
+    write_stl(type(box)(box.vertices, box.triangles[:-2], box.face_tag[:-2]), path)
+
+
+def test_upload_detects_dimension_and_checks_watertight(tmp_path: Path) -> None:
+    session = Controller({})
+    box, hole, flat = tmp_path / "box.stl", tmp_path / "hole.stl", tmp_path / "flat.stl"
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), box)
+    _open_box(hole)
+    square = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    write_stl(api.TriSurface.create(square, np.array([[0, 1, 2], [0, 2, 3]])), flat)
+
+    session.upload("box.stl", box.read_bytes())
+    assert (session.state["model_dim"], session.state["dimension"]) == (3, 3)
+    session.check_watertight()
+    assert session.state["watertight"] == "watertight"
+
+    session.upload("hole.stl", hole.read_bytes())  # still shown, so the user can see it
+    assert session.state["model_info"]
+    assert session.state["watertight"] == "not checked"
+    with pytest.raises(ValueError, match="not watertight"):
+        session.check_watertight()
+    assert session.state["watertight"] == "not watertight"
+    with pytest.raises(ValueError, match="not watertight"):
+        api.run(session.prepare(), geometry=session.geometry)
+
+    session.upload("flat.stl", flat.read_bytes())
+    assert (session.state["model_dim"], session.state["dimension"]) == (2, 2)

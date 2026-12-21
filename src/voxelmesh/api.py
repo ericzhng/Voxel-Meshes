@@ -15,6 +15,7 @@ from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.grid import RectilinearGrid
+from voxelmesh.io.load import detect_dimension
 from voxelmesh.io.project import load_project, save_project
 from voxelmesh.mesh.topology import boundary_faces, face_edges
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
@@ -44,6 +45,7 @@ __all__ = [
     "VoxelMesh",
     "boundary_faces",
     "check_surface",
+    "detect_dimension",
     "export",
     "face_edges",
     "job_from_dict",

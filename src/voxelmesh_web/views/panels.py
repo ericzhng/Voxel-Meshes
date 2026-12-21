@@ -97,13 +97,9 @@ def _advanced(title: str = "Advanced") -> Iterator[None]:
 
 def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _select(
-        "mesh_type",
-        "Mesh type",
-        _options(
-            ("3D volume (hexahedra)", "volume"),
-            ("2D area from CAD (quads)", "area_cad"),
-            ("2D area from a formula (quads)", "area_formula"),
-        ),
+        "source",
+        "Geometry from",
+        _options(("Model file (CAD or mesh)", "file"), ("Formula (2D)", "implicit")),
     )
     with html.Div(v_if="source === 'file'"):
         v3.VFileInput(
@@ -122,12 +118,36 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
             )
         _select("units", "File units (STL, OBJ, BREP)", ["mm", "m", "cm", "um", "inch", "ft"])
         _note("The model reloads by itself when these settings change.")
-        with html.Div(v_if="dimension == 2"):
-            _field("cad_face", "Face number", "Only needed if the file has several faces")
-            _check("slice_enabled", "Cut a 3D body with a plane")
-            with html.Div(v_if="slice_enabled", classes="mt-2"):
-                _field("slice_point", "Point on the plane (m)")
-                _field("slice_normal", "Plane normal")
+        with html.Div(v_if="file_path && model_info"):
+            v3.VChip(
+                "{{ model_dim === 3 ? '3D model (solid)' : '2D model (flat shape)' }}",
+                color="primary",
+                variant="tonal",
+                size="small",
+                classes="mb-3",
+            )
+            with html.Div(v_if="model_dim === 3"):
+                _button("Check watertight", actions["check"], primary=True)
+                _note(
+                    "A solid must have no holes before it can be meshed. "
+                    "Generating the mesh also checks this.",
+                    v_if="watertight === 'not checked'",
+                )
+                v3.VAlert(
+                    "{{ watertight === 'watertight' ? 'The model is watertight.' : "
+                    "'The model is not watertight. Repair it or upload a different model.' }}",
+                    v_if="watertight === 'watertight' || watertight === 'not watertight'",
+                    type=("watertight === 'watertight' ? 'success' : 'error'",),
+                    density="compact",
+                    variant="tonal",
+                    classes="mb-3",
+                )
+                _check("slice_enabled", "Mesh a plane cut of this model (2D)")
+                with html.Div(v_if="slice_enabled", classes="mt-2"):
+                    _field("slice_point", "Point on the plane (m)")
+                    _field("slice_normal", "Plane normal")
+            with html.Div(v_if="model_dim === 2"):
+                _field("cad_face", "Face number", "Only needed if the file has several faces")
         with _advanced():
             _field("chord_tolerance", "CAD chord tolerance (m)", "Empty = automatic")
             _select(
