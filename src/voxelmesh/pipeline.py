@@ -105,12 +105,16 @@ def load_geometry(job: MeshJob, check: bool = True) -> Geometry:
     if spec.implicit is not None:
         return _implicit_region(job)
     assert spec.path is not None
+    factors = np.asarray(spec.scale, dtype=np.float64)
     is_cad = Path(spec.path).suffix.lower() in CAD_SUFFIXES
     if spec.dimension == 2 and spec.slice is None and is_cad:
-        return read_cad_face(
+        region = read_cad_face(
             spec.path, spec.cad_face, spec.units, spec.chord_tolerance, tuple(job.frame.normal)
         )
+        return region.scaled(factors) if np.any(factors != 1.0) else region
     surface = load_surface(spec.path, spec.units, spec.chord_tolerance)
+    if np.any(factors != 1.0):
+        surface = surface.scaled(factors)
     if spec.dimension == 3:
         if not check:
             return surface

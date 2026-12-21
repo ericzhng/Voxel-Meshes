@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from voxelmesh import api
 from voxelmesh.geometry import TriSurface, shapes
 from voxelmesh.geometry.validate import check_surface, require_closed
 from voxelmesh.io import load_surface
@@ -110,3 +111,26 @@ def test_bad_files(tmp_path: Path) -> None:
         load_surface(path)
     with pytest.raises(FileNotFoundError):
         load_surface(tmp_path / "missing.stl")
+
+
+def test_input_scale_stretches_the_loaded_model(tmp_path: Path) -> None:
+    path = tmp_path / "box.stl"
+    write_stl(shapes.box((0, 0, 0), (0.01, 0.02, 0.03)), path, "m")
+    job = api.job_from_dict(
+        {
+            "input": {"path": str(path), "units": "m", "scale": [2.0, 1.0, 0.5]},
+            "grid": {"h": 0.005},
+        }
+    )
+    surface = api.load_geometry(job)
+    low, high = surface.bounds()
+    assert high == pytest.approx([0.02, 0.02, 0.015], rel=1e-6)
+    assert low == pytest.approx([0, 0, 0], abs=1e-12)
+    assert api.job_from_dict(api.job_to_dict(job)).input.scale == [2.0, 1.0, 0.5]
+
+
+@pytest.mark.parametrize("bad", [[1.0, 1.0], [0.0, 1.0, 1.0], [1.0, -2.0, 1.0]])
+def test_input_scale_must_be_three_positive_numbers(bad: list[float]) -> None:
+    data = {"input": {"path": "x.stl", "scale": bad}, "grid": {"h": 0.005}}
+    with pytest.raises(ValueError, match=r"input\.scale"):
+        api.job_from_dict(data)

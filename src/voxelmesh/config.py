@@ -9,6 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import dataclasses
+import math
 import types
 import typing
 from dataclasses import dataclass, field
@@ -59,6 +60,8 @@ class InputSpec:
         implicit: Implicit 2D region, used instead of a file.
         slice: Cut a 3D body with a plane to obtain the 2D region.
         chord_tolerance: Maximum chord error (m) of CAD tessellation; default is relative to size.
+        scale: Positive factors along global x, y and z applied to a file model, about the
+            origin and after unit conversion. Ignored for implicit regions.
     """
 
     path: str | None = None
@@ -68,6 +71,7 @@ class InputSpec:
     implicit: ImplicitSpec | None = None
     slice: SliceSpec | None = None
     chord_tolerance: float | None = None
+    scale: list[float] = field(default_factory=lambda: [1.0, 1.0, 1.0])
 
 
 @dataclass
@@ -231,6 +235,9 @@ class MeshJob:
             w = self.input.implicit.window
             if len(w) != 4 or not (w[0] < w[1] and w[2] < w[3]):
                 raise ValueError("input.implicit.window must be [xmin, xmax, ymin, ymax]")
+        factors = self.input.scale
+        if len(factors) != 3 or not all(math.isfinite(f) and f > 0 for f in factors):
+            raise ValueError("input.scale must be three positive numbers")
         g = self.grid
         if g.h is None and g.n is None:
             for name in AXIS_NAMES[:dim]:

@@ -54,6 +54,27 @@ class PolyRegion:
         cross = np.cross(p[self.segments[:, 0]], p[self.segments[:, 1]])
         return float(0.5 * np.sum(cross @ self.normal))
 
+    def scaled(self, factors: NDArray[np.float64]) -> "PolyRegion":
+        """Return the region stretched along the global axes about the origin.
+
+        The plane stays a plane; its normal turns with the stretch.
+
+        Args:
+            factors: Positive scale factors ``(3,)`` along global x, y and z.
+
+        Returns:
+            A new region; the exact area is dropped because the CAD value no longer applies.
+        """
+        factors = np.asarray(factors, dtype=np.float64)
+        normal = self.normal / factors
+        return PolyRegion(
+            self.vertices * factors,
+            self.segments,
+            self.edge_tag,
+            normal / np.linalg.norm(normal),
+            self.tag_names,
+        )
+
     def tag_points(self, tag: int) -> NDArray[np.float64]:
         """Global coordinates of the vertices on segments with one tag."""
         return np.asarray(self.vertices[self.segments[self.edge_tag == tag]].reshape(-1, 3))

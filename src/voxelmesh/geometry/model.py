@@ -111,6 +111,21 @@ class TriSurface:
         """Corner coordinates of the triangles with one tag ``(n, 3)``."""
         return np.asarray(self.corners[self.face_tag == tag].reshape(-1, 3))
 
+    def scaled(self, factors: NDArray[np.float64]) -> "TriSurface":
+        """Return the surface stretched along the global axes about the origin.
+
+        Args:
+            factors: Positive scale factors ``(3,)`` along global x, y and z.
+
+        Returns:
+            A new surface with the same connectivity and tags.
+        """
+        factors = np.asarray(factors, dtype=np.float64)
+        volume = None if self.exact_volume is None else self.exact_volume * float(np.prod(factors))
+        return TriSurface(
+            self.vertices * factors, self.triangles, self.face_tag, self.tag_names, volume
+        )
+
     def with_vertices(self, vertices: NDArray[np.float64]) -> "TriSurface":
         """Return the same connectivity with new vertex coordinates, e.g. in another frame."""
         return TriSurface(
