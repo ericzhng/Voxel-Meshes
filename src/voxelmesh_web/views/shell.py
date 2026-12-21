@@ -8,6 +8,7 @@ Date: 2026-12-20
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -460,14 +461,35 @@ def _scale_menu() -> None:
             )
 
 
-_GEOM_MODES = (
-    ("points", "mdi-dots-grid", "Points"),
-    ("wire", "mdi-vector-triangle", "Wireframe"),
-    ("surface", "mdi-square", "Surface"),
-    ("edges", "mdi-square-outline", "Surface with edges"),
-    ("feature", "mdi-vector-polygon", "Feature edges (boundary and sharp edges)"),
-    ("outline", "mdi-vector-square", "Outline (bounding box)"),
-)
+# ParaView's representation menu: labels and order.
+_GEOM_ITEMS = [
+    {"title": "Feature Edges", "value": "feature"},
+    {"title": "Points", "value": "points"},
+    {"title": "Surface", "value": "surface"},
+    {"title": "Surface With Edges", "value": "edges"},
+    {"title": "Wireframe", "value": "wire"},
+]
+_NO_VOLUME = _GEOM_ITEMS
+_MESH_ITEMS = [*_GEOM_ITEMS[:4], {"title": "Volume", "value": "volume"}, _GEOM_ITEMS[4]]
+
+
+def _representation(model: str, items: str, **extra: Any) -> None:
+    """ParaView-style Representation drop-down bound to the state key ``model``.
+
+    ``items`` is a JavaScript expression, so that Volume can be left out in 2D.
+    """
+    v3.VSelect(
+        v_model=(model,),
+        items=(items,),
+        density="compact",
+        variant="outlined",
+        hide_details=True,
+        prepend_inner_icon="mdi-shape-outline",
+        title="Representation",
+        style="width:200px;flex:none",
+        classes="mr-1",
+        **extra,
+    )
 
 
 def _tool(icon: str, tip: str, **extra: Any) -> None:
@@ -484,6 +506,15 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         html.Div(style="position:absolute;top:12px;left:12px;z-index:2", v_if="model_info"),
         v3.VCard(elevation=2, classes="d-flex align-center pa-1"),
     ):
+        _representation(
+            "mesh_mode",
+            f"dimension == 3 ? {json.dumps(_MESH_ITEMS)} : {json.dumps(_NO_VOLUME)}",
+            v_if="stats.length",
+        )
+        _representation(
+            "geom_mode", json.dumps(_GEOM_ITEMS), v_if="!stats.length && source == 'file'"
+        )
+        v3.VDivider(vertical=True, classes="mx-1", v_if="stats.length || source == 'file'")
         v3.VBtn(
             icon=("ortho ? 'mdi-perspective-less' : 'mdi-perspective-more'",),
             title=(
@@ -544,17 +575,7 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             click="show_overlay = !show_overlay",
             color=("show_overlay ? 'primary' : undefined",),
         )
-        with v3.VBtnToggle(
-            v_model=("geom_mode",),
-            mandatory=True,
-            density="compact",
-            variant="text",
-            color="primary",
-            classes="mx-1",
-            v_if="source == 'file'",
-        ):
-            for value, icon, tip in _GEOM_MODES:
-                v3.VBtn(value=value, icon=icon, title=tip, size="small")
+        v3.VDivider(vertical=True, classes="mx-1", v_if="dimension == 3")
         _tool(
             "mdi-content-cut",
             "Cut the mesh open",

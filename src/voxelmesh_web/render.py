@@ -22,8 +22,11 @@ from voxelmesh_web import picking
 # ParaView defaults: a light solid colour with dark blue edges.
 _SURFACE_COLOR = "#e6e6e6"
 _EDGE_COLOR = "#000080"
+_VOLUME_OPACITY = 0.35
 _FEATURE_ANGLE = 30.0  # degrees, ParaView's default
-GEOMETRY_MODES = ("points", "wire", "surface", "edges", "feature", "outline")
+# ParaView's representation menu, in its order (alphabetical by label).
+GEOMETRY_MODES = ("feature", "points", "surface", "edges", "wire")
+MESH_MODES = ("feature", "points", "surface", "edges", "volume", "wire")
 _SET_COLORS = ("orange", "magenta", "cyan", "yellow", "lime", "red", "blue", "brown")
 # name -> (direction towards the eye, up), both in frame coordinates (e1, e2, e3).
 VIEWS = {
@@ -267,9 +270,9 @@ class Scene:
         Args:
             geometry: Surface or region.
             overlay: Draw a faint wireframe over a mesh instead; ``mode`` is ignored.
-            mode: One of :data:`GEOMETRY_MODES`: ``"points"``, ``"wire"``, ``"surface"``,
-                ``"edges"`` (surface with edges), ``"feature"`` (boundary, sharp and
-                non-manifold edges) or ``"outline"`` (bounding box).
+            mode: One of :data:`GEOMETRY_MODES`: ``"feature"`` (boundary, sharp and
+                non-manifold edges), ``"points"``, ``"surface"``, ``"edges"`` (surface with
+                edges) or ``"wire"``.
             surface: Triangles of the model file; a 2D region has none of its own. Without it
                 every mode shows the outline of the region.
         """
@@ -313,8 +316,6 @@ class Scene:
             )
             if lines.n_cells:  # a smooth closed body has none
                 self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
-        elif mode == "outline":
-            self._put(name, data.outline(), color=_EDGE_COLOR, line_width=2, lighting=False)
         else:
             self._put("geom_surface", data, color=_SURFACE_COLOR)
 
@@ -367,13 +368,17 @@ class Scene:
         mesh: api.VoxelMesh,
         clip: tuple[int, float] | None = None,
         pinch: bool = True,
+        mode: str = "edges",
     ) -> None:
-        """Voxels coloured by inside fraction.
+        """Voxels coloured by inside fraction, in one of ParaView's representations.
 
         Args:
             mesh: The mesh.
             clip: Optional ``(axis, position in [0, 1])`` clip plane.
             pinch: Outline pinch-filled cells.
+            mode: One of :data:`MESH_MODES`. ``"volume"`` shows the body translucent, so
+                that the inside fraction can be read through it (the browser view cannot
+                volume-render a non-uniform grid).
         """
         if not mesh.n_cells:
             return
@@ -387,18 +392,37 @@ class Scene:
         if not mask.any():
             return
         data = voxel_surface(mesh, mask)
-        self._put(
-            "mesh",
-            data,
-            scalars="fraction",
-            clim=(0.0, 1.0),
-            show_edges=True,
-            cmap="viridis",
-            # The browser view has a single headlight: keep slanted faces bright.
-            ambient=0.45,
-            diffuse=0.65,
-            show_scalar_bar=False,
-        )
+        scalar = {
+            "scalars": "fraction",
+            "clim": (0.0, 1.0),
+            "cmap": "viridis",
+            "show_scalar_bar": False,
+        }
+        # The browser view has a single headlight: keep slanted faces bright.
+        light = {"ambient": 0.45, "diffuse": 0.65}
+        name = "mesh" if mode == "edges" else f"mesh_{mode}"
+        if mode == "points":
+            self._put(
+                name, data, style="points", point_size=5, render_points_as_spheres=True, **scalar
+            )
+        elif mode == "wire":
+            self._put(name, data, style="wireframe", lighting=False, **scalar)
+        elif mode == "surface":
+            self._put(name, data, **scalar, **light)
+        elif mode == "volume":
+            self._put(name, data, opacity=_VOLUME_OPACITY, **scalar, **light)
+        elif mode == "feature":
+            lines = data.extract_feature_edges(
+                feature_angle=_FEATURE_ANGLE,
+                boundary_edges=True,
+                non_manifold_edges=True,
+                feature_edges=True,
+                manifold_edges=False,
+            )
+            if lines.n_cells:
+                self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
+        else:
+            self._put(name, data, show_edges=True, **scalar, **light)
         filled = np.asarray(data.cell_data["pinch"], dtype=bool)
         if pinch and filled.any():
             marked = pv.PolyData.from_regular_faces(data.points, data.regular_faces[filled])
@@ -514,6 +538,7 @@ def set_color(number: int) -> str:
 
 __all__ = [
     "GEOMETRY_MODES",
+    "MESH_MODES",
     "Scene",
     "format_length",
     "geometry_data",

@@ -67,6 +67,7 @@ _DISPLAY_KEYS = (
     "clip_position",
     "show_overlay",
     "geom_mode",
+    "mesh_mode",
     "show_pinch",
     "show_grid",
     "show_bbox",

@@ -243,6 +243,26 @@ def test_set_highlight_is_cut_with_the_mesh(tmp_path: Path) -> None:
     assert half.bounds[1] == pytest.approx(0.02)
 
 
+def test_mesh_representations(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.scene = Scene()
+    session.apply()
+    for mode, name in (
+        ("edges", "mesh"),
+        ("surface", "mesh_surface"),
+        ("wire", "mesh_wire"),
+        ("points", "mesh_points"),
+        ("volume", "mesh_volume"),
+        ("feature", "mesh_feature"),
+    ):
+        session.state["mesh_mode"] = mode
+        session.redraw()
+        actors: Any = session.scene.plotter.renderer.actors
+        shown = [k for k, v in actors.items() if k.startswith("mesh") and v.visibility]
+        assert shown == [name]
+    assert actors["mesh_volume"].prop.opacity < 1.0
+
+
 def test_scene_reuses_its_actors(tmp_path: Path) -> None:
     session = _session(tmp_path)
     session.scene = Scene()
@@ -758,7 +778,6 @@ def test_geometry_display_modes_of_a_2d_model_file(tmp_path: Path) -> None:
         ("surface", 100),
         ("edges", 100),
         ("feature", 10),
-        ("outline", 4),
     ):
         session.state["geom_mode"] = mode
         session.redraw()
