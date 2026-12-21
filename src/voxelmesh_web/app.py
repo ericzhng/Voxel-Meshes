@@ -23,7 +23,13 @@ from voxelmesh import api
 from voxelmesh_web import picking
 from voxelmesh_web.controller import GEOMETRY_KEYS, VIEW_KEYS, Controller
 from voxelmesh_web.render import Scene
-from voxelmesh_web.state import default_state, mesh_dimension
+from voxelmesh_web.state import (
+    FORMULA_KEYS,
+    WINDOW_KEYS,
+    default_state,
+    formula_region,
+    mesh_dimension,
+)
 from voxelmesh_web.views import (
     build_drawer,
     build_project_dialogs,
@@ -109,6 +115,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             "zone_d_min": "0",
             "zone_d_max": "",
             "project_path": "",
+            "formula_preview": formula_region(default_state())[0],
         }
     )
 
@@ -240,6 +247,24 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     @state.change("source", "model_dim", "slice_enabled")
     def on_model_kind(**_: Any) -> None:
         state.dimension = mesh_dimension(state.source, state.model_dim, state.slice_enabled)
+
+    shape = state.formula_shape
+
+    @state.change(*FORMULA_KEYS)
+    def on_formula(**_: Any) -> None:
+        nonlocal shape
+        values = {key: state[key] for key in FORMULA_KEYS}
+        try:
+            state.formula_preview = formula_region(values)[0]
+            if state.formula_shape == "custom" and shape != "custom":
+                # Start the custom formula from the shape that was shown.
+                f, box = formula_region({**values, "formula_shape": shape})
+                state.implicit_f = f
+                for key, value in zip(WINDOW_KEYS, box, strict=True):
+                    state[key] = f"{value:.6g}"
+        except ValueError as exc:
+            state.formula_preview = str(exc)
+        shape = state.formula_shape
 
     @state.change("upload")
     def on_upload(upload: Any = None, **_: Any) -> None:

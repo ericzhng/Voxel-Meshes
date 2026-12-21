@@ -24,7 +24,7 @@ from typing import Any
 
 import yaml
 
-from voxelmesh_web.state import default_state
+from voxelmesh_web.state import WINDOW_KEYS, default_state
 
 PROJECT_FILE = "project.yaml"
 _MODEL_DIR = "model"
@@ -158,6 +158,11 @@ def _check_settings(data: Any) -> dict[str, Any]:
     if not isinstance(data, Mapping):
         raise ValueError("settings are missing")
     settings = default_state()
+    window = data.get("implicit_window")  # saved before the window had four fields
+    if isinstance(window, str) and "fw_x0" not in data:
+        data = {**data, "formula_shape": "custom"}
+        for key, text in zip(WINDOW_KEYS, window.replace(",", " ").split(), strict=False):
+            data[key] = text
     for key, default in settings.items():
         value = data.get(key, default)
         if isinstance(default, list):

@@ -29,8 +29,22 @@ def default_state() -> dict[str, Any]:
         "slice_enabled": False,
         "slice_point": "0, 0, 0",
         "slice_normal": "0, 0, 1",
+        "formula_shape": "ellipse",
+        "fc_x": "0",
+        "fc_y": "0",
+        "fp_r": "0.1",
+        "fp_ri": "0.05",
+        "fp_a": "0.2",
+        "fp_b": "0.1",
+        "fp_w": "0.4",
+        "fp_h": "0.2",
+        "fp_c": "0.04",
+        "fp_l": "0.4",
         "implicit_f": "x**2/0.04 + y**2/0.01 - 1",
-        "implicit_window": "-0.25, 0.25, -0.15, 0.15",
+        "fw_x0": "-0.25",
+        "fw_x1": "0.25",
+        "fw_y0": "-0.15",
+        "fw_y1": "0.15",
         "normal": "0, 0, 1",
         "direction": "1, 0, 0",
         "h": "",
@@ -45,7 +59,6 @@ def default_state() -> dict[str, Any]:
         "samples": 4,
         "pinch": "fill",
         "min_component": 0,
-        "leaky": "error",
         "layout": "structured",
         "ghost_layers": 0,
         "auto_patches": False,
@@ -67,6 +80,133 @@ def mesh_dimension(source: str, model_dim: int, slice_enabled: bool) -> int:
     if source == "implicit" or model_dim == 2 or (model_dim == 3 and slice_enabled):
         return 2
     return 3
+
+
+WINDOW_KEYS = ("fw_x0", "fw_x1", "fw_y0", "fw_y1")
+# Every state key that defines the formula region.
+FORMULA_KEYS = (
+    "formula_shape",
+    "fc_x",
+    "fc_y",
+    "fp_r",
+    "fp_ri",
+    "fp_a",
+    "fp_b",
+    "fp_w",
+    "fp_h",
+    "fp_c",
+    "fp_l",
+    "implicit_f",
+    *WINDOW_KEYS,
+)
+FORMULA_SHAPES = (
+    ("Ellipse", "ellipse"),
+    ("Circle", "circle"),
+    ("Rectangle", "rectangle"),
+    ("Rounded rectangle", "rounded"),
+    ("Ring (annulus)", "ring"),
+    ("Slot (stadium)", "slot"),
+    ("Custom formula", "custom"),
+)
+
+
+def _positive(state: Mapping[str, Any], key: str, label: str) -> float:
+    (value,) = parse_numbers(state[key], 1, label)
+    if not value > 0:
+        raise ValueError(f"{label} must be greater than zero")
+    return value
+
+
+def formula_region(state: Mapping[str, Any]) -> tuple[str, list[float]]:
+    """Expression ``f(x, y)`` and drawing window of the formula inputs.
+
+    The region is where ``f <= 0``. A shape preset gives an exact distance-like function and a
+    window that fits it with a margin; ``custom`` uses the typed formula and window.
+
+    Args:
+        state: Mapping with the formula keys of :func:`default_state`.
+
+    Returns:
+        The expression in ``x, y`` (m) and ``[xmin, xmax, ymin, ymax]`` (m).
+
+    Raises:
+        ValueError: For unparsable or inconsistent numbers.
+    """
+    shape = state["formula_shape"]
+    if shape == "custom":
+        window = parse_numbers(" ".join(str(state[k]) for k in WINDOW_KEYS), 4, "drawing area")
+        if not (window[0] < window[1] and window[2] < window[3]):
+            raise ValueError("drawing area: each 'from' must be smaller than its 'to'")
+        return str(state["implicit_f"]), window
+    (cx,) = parse_numbers(state["fc_x"], 1, "centre x")
+    (cy,) = parse_numbers(state["fc_y"], 1, "centre y")
+    x, y = f"(x - {cx:.9g})", f"(y - {cy:.9g})"
+    pos = {
+        k: _positive(state, f"fp_{k}", label) for k, label in _LABELS.items() if shape in _USES[k]
+    }
+    half: tuple[float, float]
+    match shape:
+        case "circle":
+            r = pos["r"]
+            f, half = f"sqrt({x}**2 + {y}**2) - {r:.9g}", (r, r)
+        case "ellipse":
+            a, b = pos["a"], pos["b"]
+            f, half = f"({x}/{a:.9g})**2 + ({y}/{b:.9g})**2 - 1", (a, b)
+        case "rectangle":
+            w, h = pos["w"], pos["h"]
+            f, half = f"max(abs({x}) - {w / 2:.9g}, abs({y}) - {h / 2:.9g})", (w / 2, h / 2)
+        case "rounded":
+            w, h, c = pos["w"], pos["h"], pos["c"]
+            if 2 * c > min(w, h):
+                raise ValueError("corner radius must not exceed half the smaller side")
+            f = (
+                f"sqrt(max(abs({x}) - {w / 2 - c:.9g}, 0)**2 "
+                f"+ max(abs({y}) - {h / 2 - c:.9g}, 0)**2) - {c:.9g}"
+            )
+            half = (w / 2, h / 2)
+        case "ring":
+            r, ri = pos["r"], pos["ri"]
+            if ri >= r:
+                raise ValueError("the inner radius must be smaller than the outer radius")
+            d = f"sqrt({x}**2 + {y}**2)"
+            f, half = f"max({d} - {r:.9g}, {ri:.9g} - {d})", (r, r)
+        case "slot":
+            length, w = pos["l"], pos["w"]
+            if w > length:
+                raise ValueError("the slot width must not exceed its length")
+            f = f"sqrt(max(abs({x}) - {(length - w) / 2:.9g}, 0)**2 + {y}**2) - {w / 2:.9g}"
+            half = (length / 2, w / 2)
+        case _:
+            raise ValueError(f"unknown shape {shape!r}")
+    margin = 0.1 * max(half)
+    return f, [
+        cx - half[0] - margin,
+        cx + half[0] + margin,
+        cy - half[1] - margin,
+        cy + half[1] + margin,
+    ]
+
+
+_LABELS = {
+    "r": "radius",
+    "ri": "inner radius",
+    "a": "semi-axis a",
+    "b": "semi-axis b",
+    "w": "width",
+    "h": "height",
+    "c": "corner radius",
+    "l": "length",
+}
+_USES = {
+    "r": ("circle", "ring"),
+    "ri": ("ring",),
+    "a": ("ellipse",),
+    "b": ("ellipse",),
+    "w": ("rectangle", "rounded", "slot"),
+    "h": ("rectangle", "rounded"),
+    "c": ("rounded",),
+    "l": ("slot",),
+}
 
 
 def parse_numbers(text: Any, count: int | None = None, label: str = "value") -> list[float]:
@@ -107,9 +247,10 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
     dimension = int(state["dimension"])
     source: dict[str, Any] = {"dimension": dimension, "units": state["units"]}
     if state["source"] == "implicit":
+        f, window = formula_region(state)
         source["implicit"] = {
-            "f": state["implicit_f"],
-            "window": parse_numbers(state["implicit_window"], 4, "window"),
+            "f": f,
+            "window": window,
         }
     else:
         source["path"] = _optional(state["file_path"])
@@ -159,7 +300,6 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
                 "samples_per_axis": int(state["samples"]),
                 "pinch": state["pinch"],
                 "min_component_cells": int(state["min_component"] or 0),
-                "leaky": state["leaky"],
             },
             "sets": [
                 {"name": s["name"], "kind": s["kind"], "select": s["select"]} for s in state["sets"]
@@ -197,7 +337,6 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         samples=voxel["samples_per_axis"],
         pinch=voxel["pinch"],
         min_component=voxel["min_component_cells"],
-        leaky=voxel["leaky"],
         layout=data["output"]["layout"],
         ghost_layers=data["output"]["ghost_layers"],
         auto_patches=data["output"]["auto_patches"],
@@ -208,8 +347,13 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
     if source["implicit"]:
         state.update(
             source="implicit",
+            formula_shape="custom",
             implicit_f=source["implicit"]["f"],
-            implicit_window=_join(source["implicit"]["window"]),
+            **dict(
+                zip(
+                    WINDOW_KEYS, (repr(float(v)) for v in source["implicit"]["window"]), strict=True
+                )
+            ),
         )
     if source["slice"]:
         state.update(

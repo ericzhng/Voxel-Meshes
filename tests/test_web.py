@@ -388,3 +388,41 @@ def test_upload_detects_dimension_and_checks_watertight(tmp_path: Path) -> None:
 
     session.upload("flat.stl", flat.read_bytes())
     assert (session.state["model_dim"], session.state["dimension"]) == (2, 2)
+
+
+@pytest.mark.parametrize(
+    ("shape", "params", "area"),
+    [
+        ("circle", {"fp_r": "0.1"}, np.pi * 0.1**2),
+        ("ellipse", {"fp_a": "0.2", "fp_b": "0.1"}, np.pi * 0.2 * 0.1),
+        ("rectangle", {"fp_w": "0.4", "fp_h": "0.2"}, 0.4 * 0.2),
+        (
+            "rounded",
+            {"fp_w": "0.4", "fp_h": "0.2", "fp_c": "0.05"},
+            0.4 * 0.2 - (4 - np.pi) * 0.05**2,
+        ),
+        ("ring", {"fp_r": "0.1", "fp_ri": "0.05"}, np.pi * (0.1**2 - 0.05**2)),
+        ("slot", {"fp_l": "0.4", "fp_w": "0.1"}, 0.3 * 0.1 + np.pi * 0.05**2),
+    ],
+)
+def test_formula_shapes_have_the_expected_area(
+    shape: str, params: dict[str, str], area: float
+) -> None:
+    state = default_state()
+    state.update(source="implicit", dimension=2, formula_shape=shape, fc_x="0.01", **params)
+    geometry = api.load_geometry(job_from_state(state))
+    assert isinstance(geometry, api.PolyRegion)
+    assert geometry.area() == pytest.approx(area, rel=2e-3)
+
+
+def test_formula_inputs_are_validated() -> None:
+    state = default_state()
+    state.update(source="implicit", dimension=2, formula_shape="ring", fp_ri="0.2")
+    with pytest.raises(ValueError, match="inner radius"):
+        job_from_state(state)
+    state.update(formula_shape="circle", fp_r="-1")
+    with pytest.raises(ValueError, match="greater than zero"):
+        job_from_state(state)
+    state.update(formula_shape="custom", fw_x0="1", fw_x1="0")
+    with pytest.raises(ValueError, match="drawing area"):
+        job_from_state(state)

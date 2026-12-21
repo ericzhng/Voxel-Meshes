@@ -15,6 +15,7 @@ from typing import Any
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
+from voxelmesh_web.state import FORMULA_SHAPES
 from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
 
 _DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
@@ -150,15 +151,44 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 _field("cad_face", "Face number", "Only needed if the file has several faces")
         with _advanced():
             _field("chord_tolerance", "CAD chord tolerance (m)", "Empty = automatic")
-            _select(
-                "leaky",
-                "Surfaces with holes",
-                _options(("Stop with an error", "error"), ("Mesh anyway (winding)", "winding")),
-                v_if="dimension == 3",
-            )
     with html.Div(v_if="source === 'implicit'"):
+        _formula_inputs()
+
+
+def _pair(*fields: tuple[str, str]) -> None:
+    """Fields side by side."""
+    with html.Div(classes="d-flex", style="gap:8px"):
+        for key, label in fields:
+            with html.Div(style="flex:1;min-width:0"):
+                _field(key, label)
+
+
+def _formula_inputs() -> None:
+    _select("formula_shape", "Shape", _options(*FORMULA_SHAPES))
+    with html.Div(v_if="formula_shape !== 'custom'"):
+        with html.Div(v_if="formula_shape === 'circle'"):
+            _field("fp_r", "Radius (m)")
+        with html.Div(v_if="formula_shape === 'ellipse'"):
+            _pair(("fp_a", "Semi-axis along x (m)"), ("fp_b", "Semi-axis along y (m)"))
+        with html.Div(v_if="['rectangle', 'rounded'].includes(formula_shape)"):
+            _pair(("fp_w", "Width, along x (m)"), ("fp_h", "Height, along y (m)"))
+        _field("fp_c", "Corner radius (m)", v_if="formula_shape === 'rounded'")
+        with html.Div(v_if="formula_shape === 'ring'"):
+            _pair(("fp_r", "Outer radius (m)"), ("fp_ri", "Inner radius (m)"))
+        with html.Div(v_if="formula_shape === 'slot'"):
+            _pair(("fp_l", "Length, along x (m)"), ("fp_w", "Width (m)"))
+        _pair(("fc_x", "Centre x (m)"), ("fc_y", "Centre y (m)"))
+        _note("Formula used, f(x, y) <= 0 is inside: {{ formula_preview }}")
+    with html.Div(v_if="formula_shape === 'custom'"):
         _field("implicit_f", "f(x, y)", "Cells where f <= 0 are kept")
-        _field("implicit_window", "Window (m)", "xmin, xmax, ymin, ymax")
+        _note(
+            "Use x, y, + - * / **, pi, and sqrt, abs, min, max, sin, cos, tan, exp, log. "
+            "Example, a disc of radius 0.1: x**2 + y**2 - 0.1**2",
+        )
+        _heading("Drawing area (m)")
+        _note("The formula is only evaluated inside this box, so make it enclose the shape.")
+        _pair(("fw_x0", "x from"), ("fw_x1", "x to"))
+        _pair(("fw_y0", "y from"), ("fw_y1", "y to"))
 
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:

@@ -23,6 +23,7 @@ from voxelmesh_web import picking, project
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import Scene, set_color
 from voxelmesh_web.state import (
+    FORMULA_KEYS,
     default_state,
     job_from_state,
     mesh_dimension,
@@ -42,15 +43,13 @@ GEOMETRY_KEYS = (
     "source",
     "file_path",
     "units",
-    "leaky",
     "dimension",
     "cad_face",
     "chord_tolerance",
     "slice_enabled",
     "slice_point",
     "slice_normal",
-    "implicit_f",
-    "implicit_window",
+    *FORMULA_KEYS,
 )
 # Display options that belong to a project, besides the job settings.
 VIEW_KEYS = (
