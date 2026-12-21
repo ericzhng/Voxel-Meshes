@@ -330,7 +330,11 @@ def _sets_panel(actions: dict[str, Callable[..., Any]]) -> None:
             ("Difference of sets", "difference"),
         ),
     )
-    _field("set_value", "Value", "For example +e3, e1_min or [1, 2]")
+    _field(
+        "set_value",
+        "Value",
+        "For example +e3, e1_min or [1, 2]; boxes, spheres and points are in mm",
+    )
     _button("Create from rule", actions["add_rule"])
     _check("auto_patches", "One patch per CAD face")
     with html.Div(v_for="(s, i) in sets", key="s.name", classes="d-flex align-center mt-2"):

@@ -34,6 +34,7 @@ def default_state() -> dict[str, Any]:
         "formula_shape": "ellipse",
         "formula_units": "mm",
         "length_units": "mm",
+        "set_units": "mm",
         "fc_x": "0",
         "fc_y": "0",
         "fp_r": "100",
@@ -295,6 +296,49 @@ def _zone_lengths(zone: dict[str, Any], convert: Any) -> dict[str, Any]:
     return out
 
 
+_SET_COMBINERS = ("union", "intersection", "difference", "between", "from")
+
+
+def select_lengths(select: Mapping[str, Any], convert: Any) -> dict[str, Any]:
+    """Copy of a set rule with the lengths of its selectors converted.
+
+    Boxes, spheres, half spaces and point lists carry lengths; directions, angles, ids and set
+    names do not. Rules nested in ``union``, ``between`` and the like are converted too.
+    """
+
+    def point(p: Any) -> list[Any]:
+        return [convert(v) for v in p]
+
+    out: dict[str, Any] = {}
+    for key, value in select.items():
+        if key == "box":
+            out[key] = [point(row) for row in value]
+        elif key == "sphere":
+            out[key] = {
+                **value,
+                "center": point(value["center"]),
+                "radius": convert(value["radius"]),
+            }
+        elif key == "half_space":
+            out[key] = {**value, "point": point(value["point"])}
+        elif key == "points":
+            out[key] = [point(p) for p in value]
+        elif key in _SET_COMBINERS:
+            items = value if isinstance(value, list) else [value]
+            converted = [select_lengths(v, convert) if isinstance(v, dict) else v for v in items]
+            out[key] = converted if isinstance(value, list) else converted[0]
+        else:
+            out[key] = value
+    return out
+
+
+def sets_to_mm(sets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Set rules of the UI state converted from metres to millimetres."""
+    return [
+        {**s, "select": select_lengths(s["select"], lambda v: float(to_mm(float(v))))} for s in sets
+    ]
+
+
 def segments_to_mm(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Segments of the UI state converted from metres to millimetres."""
     return [_segment_lengths(s, lambda v: to_mm(float(v))) for s in segments]
@@ -383,7 +427,12 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
                 "min_component_cells": int(state["min_component"] or 0),
             },
             "sets": [
-                {"name": s["name"], "kind": s["kind"], "select": s["select"]} for s in state["sets"]
+                {
+                    "name": s["name"],
+                    "kind": s["kind"],
+                    "select": select_lengths(s["select"], to_metres),
+                }
+                for s in state["sets"]
             ],
             "output": {
                 "layout": state["layout"],
@@ -423,7 +472,7 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         ghost_layers=data["output"]["ghost_layers"],
         auto_patches=data["output"]["auto_patches"],
         refinement=refinement_to_mm(grid["refinement"]),
-        sets=[{**s, "count": 0} for s in data["sets"]],
+        sets=[{**s, "count": 0} for s in sets_to_mm(data["sets"])],
     )
     state["model_dim"] = 3 if source["dimension"] == 3 or source["slice"] else 2
     if source["implicit"]:

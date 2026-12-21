@@ -21,7 +21,7 @@ from voxelmesh.geometry import shapes
 from voxelmesh.io.stl import write_stl
 from voxelmesh_web import picking, project
 from voxelmesh_web.app import create_server
-from voxelmesh_web.controller import Controller
+from voxelmesh_web.controller import Controller, statistics_rows
 from voxelmesh_web.render import Scene, set_data, voxel_surface
 from voxelmesh_web.state import (
     default_state,
@@ -601,3 +601,68 @@ def test_project_saved_with_metre_lengths_opens_in_millimetres() -> None:
     assert settings["refinement"][0]["d_max"] == 8.0
     again = project._check_settings({**legacy, "length_units": "mm"})
     assert again["h"] == "0.0101"
+
+
+def test_set_rules_are_millimetres_in_the_form_and_metres_in_the_job() -> None:
+    state = default_state()
+    state.update(
+        file_path="a.step",
+        sets=[
+            {
+                "name": "a",
+                "kind": "face",
+                "select": {"normal": "+e3", "box": [[0, 0, 0], [10, 20, 5.5]]},
+            },
+            {"name": "b", "kind": "node", "select": {"sphere": {"center": [1, 2, 3], "radius": 4}}},
+            {
+                "name": "c",
+                "kind": "face",
+                "select": {"half_space": {"point": [0, 0, 7], "normal": [0, 0, 1]}},
+            },
+            {"name": "d", "kind": "node", "select": {"points": [[10, 20, 30]]}},
+            {"name": "e", "kind": "face", "select": {"union": ["a", {"box": [[0, 0], [1, 1]]}]}},
+            {"name": "f", "kind": "face", "select": {"side": "e1_min", "cad_faces": [1]}},
+        ],
+    )
+    job = job_from_state(state)
+    a, b, c, d, e, f = (s.select for s in job.sets)
+    assert a == {"normal": "+e3", "box": [[0, 0, 0], [0.01, 0.02, 0.0055]]}
+    assert b == {"sphere": {"center": [0.001, 0.002, 0.003], "radius": 0.004}}
+    assert c == {"half_space": {"point": [0, 0, 0.007], "normal": [0, 0, 1]}}
+    assert d == {"points": [[0.01, 0.02, 0.03]]}
+    assert e == {"union": ["a", {"box": [[0, 0], [0.001, 0.001]]}]}
+    assert f == {"side": "e1_min", "cad_faces": [1]}
+    back = state_from_job(job)["sets"]
+    assert [s["select"] for s in back] == [s["select"] for s in state["sets"]]
+
+
+def test_statistics_are_shown_in_millimetres() -> None:
+    stats = {
+        "cells": 24,
+        "volume": 2.4e-5,
+        "geometry_volume": 2.4e-5,
+        "volume_error_percent": 0.5,
+        "cell_size_min": [0.01, 0.02, 0.005],
+        "cell_size_max": [0.01, 0.02, 0.005],
+    }
+    rows = {r["name"]: r["value"] for r in statistics_rows(stats, 3)}
+    assert rows["cells"] == "24"
+    assert rows["volume (mm^3)"] == "24000"
+    assert rows["geometry volume (mm^3)"] == "24000"
+    assert rows["volume error percent"] == "0.5"
+    assert rows["cell size min (mm)"] == "10 x 20 x 5"
+    flat = {r["name"] for r in statistics_rows({"volume": 0.03, "geometry_volume": 0.03}, 2)}
+    assert flat == {"area (mm^2)", "geometry area (mm^2)"}
+
+
+def test_project_saved_with_metre_set_rules_opens_in_millimetres() -> None:
+    legacy = {
+        "length_units": "mm",
+        "sets": [
+            {"name": "a", "kind": "face", "select": {"box": [[0, 0, 0], [0.01, 0.02, 0.005]]}}
+        ],
+    }
+    settings = project._check_settings(legacy)
+    assert settings["sets"][0]["select"]["box"] == [[0, 0, 0], [10.0, 20.0, 5.0]]
+    again = project._check_settings({**legacy, "set_units": "mm"})
+    assert again["sets"][0]["select"]["box"] == [[0, 0, 0], [0.01, 0.02, 0.005]]

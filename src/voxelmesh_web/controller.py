@@ -35,6 +35,7 @@ from voxelmesh_web.state import (
     mesh_dimension,
     parse_numbers,
     state_from_job,
+    to_mm,
 )
 
 _log = logging.getLogger(__name__)
@@ -67,6 +68,46 @@ VIEW_KEYS = (
     "show_bbox",
     "save_path",
 )
+
+
+# Statistics in SI units that the table shows in millimetres: name -> (power of the length, suffix).
+_STAT_UNITS = {
+    "cell_size_min": (1, "mm"),
+    "cell_size_max": (1, "mm"),
+    "volume": (0, ""),
+    "geometry_volume": (0, ""),
+}
+
+
+def statistics_rows(statistics: dict[str, Any], dimension: int) -> list[dict[str, str]]:
+    """Table rows of the mesh statistics, with lengths, areas and volumes in mm, mm^2, mm^3.
+
+    Args:
+        statistics: ``MeshResult.statistics``, in SI units.
+        dimension: 2 or 3; volumes are areas in 2D.
+
+    Returns:
+        Rows with a ``name`` and a ``value`` text.
+    """
+    rows = []
+    for key, value in statistics.items():
+        name = key.replace("_", " ")
+        if key in _STAT_UNITS:
+            power = _STAT_UNITS[key][0] or dimension
+            unit = "mm" + {1: "", 2: "^2", 3: "^3"}[power]
+            factor = 1e-3**power
+            value = [v / factor for v in value] if isinstance(value, list) else value / factor
+            if key.startswith("volume") or key.startswith("geometry"):
+                name = name.replace("volume", "area" if dimension == 2 else "volume")
+            name = f"{name} ({unit})"
+        if isinstance(value, float):
+            value = f"{value:.5g}"
+        elif isinstance(value, list):
+            value = " x ".join(f"{v:.4g}" if isinstance(v, float) else str(v) for v in value)
+        elif isinstance(value, dict):
+            value = ", ".join(f"{k}: {v}" for k, v in value.items())
+        rows.append({"name": name, "value": str(value)})
+    return rows
 
 
 def view_state() -> dict[str, Any]:
@@ -384,16 +425,7 @@ class Controller:
         """Show a finished run."""
         self.result = result
         self._picked = np.empty((0, 3))
-        rows = []
-        for key, value in result.statistics.items():
-            if isinstance(value, float):
-                value = f"{value:.5g}"
-            elif isinstance(value, list):
-                value = " x ".join(f"{v:.4g}" if isinstance(v, float) else str(v) for v in value)
-            elif isinstance(value, dict):
-                value = ", ".join(f"{k}: {v}" for k, v in value.items())
-            rows.append({"name": key.replace("_", " "), "value": str(value)})
-        self.state["stats"] = rows
+        self.state["stats"] = statistics_rows(result.statistics, result.mesh.dimension)
         self._count_sets()
         self.redraw()
 
@@ -441,7 +473,7 @@ class Controller:
         """Create a set from the picked entities."""
         if not len(self._picked):
             raise ValueError("nothing is picked")
-        points = [[float(v) for v in p] for p in self._picked]
+        points = [[float(to_mm(v)) for v in p] for p in self._picked]
         self._append_set(self.state["set_name"], self.state["set_kind"], {"points": points})
         self.state["set_name"] = ""
         self.clear_picked()

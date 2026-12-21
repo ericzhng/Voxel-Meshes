@@ -31,6 +31,7 @@ from voxelmesh_web.state import (
     refinement_to_mm,
     rescale_variables,
     segments_to_mm,
+    sets_to_mm,
     to_mm,
 )
 
@@ -175,6 +176,14 @@ def _formula_to_mm(data: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _sets_to_mm(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert the set rules of a project saved when they were in metres."""
+    out = dict(data)
+    with contextlib.suppress(ValueError, KeyError, TypeError):
+        out["sets"] = sets_to_mm(data["sets"])
+    return out
+
+
 def _lengths_to_mm(data: Mapping[str, Any]) -> dict[str, Any]:
     """Convert the length fields of a project saved when they were in metres."""
     out = dict(data)
@@ -206,6 +215,8 @@ def _check_settings(data: Any) -> dict[str, Any]:
         data = _formula_to_mm(data)
     if "length_units" not in data:
         data = _lengths_to_mm(data)
+    if "set_units" not in data:
+        data = _sets_to_mm(data)
     for key, default in settings.items():
         value = data.get(key, default)
         if isinstance(default, list):
