@@ -96,6 +96,42 @@ def _advanced(title: str = "Advanced") -> Iterator[None]:
             yield
 
 
+def _model_card() -> None:
+    """The loaded model: icon by dimension, name once, type chip and a size/extent grid."""
+    with v3.VCard(v_if="file_path", variant="tonal", classes="pa-3 mb-3"):
+        with html.Div(classes="d-flex align-center mb-2", style="gap:12px"):
+            v3.VIcon(
+                ("model_dim === 3 ? 'mdi-cube-outline' : 'mdi-vector-square'",),
+                size="32",
+                color="primary",
+            )
+            with html.Div(style="min-width:0;flex:1"):
+                html.Div(
+                    "{{ file_path.split(/[\\\\/]/).pop() }}",
+                    classes="font-weight-medium text-truncate",
+                    title=("file_path.split(/[\\\\/]/).pop()",),
+                )
+                v3.VChip(
+                    "{{ model_dim === 3 ? '3D solid' : '2D shape' }}",
+                    v_if="model_info",
+                    size="x-small",
+                    color="primary",
+                    variant="flat",
+                    classes="mt-1",
+                )
+        v3.VDivider(v_if="model_info", classes="mb-2")
+        with html.Div(
+            v_if="model_info",
+            classes="text-caption",
+            style="display:grid;grid-template-columns:auto 1fr;gap:2px 12px",
+        ):
+            html.Span("Size", classes="text-medium-emphasis")
+            html.Span("{{ model_count }}")
+            html.Span("Extent", classes="text-medium-emphasis")
+            html.Span("{{ model_extent }}")
+        html.Div("Loading...", v_else=True, classes="text-caption text-medium-emphasis")
+
+
 def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _select(
         "source",
@@ -103,49 +139,34 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
         _options(("Model file (CAD or mesh)", "file"), ("Formula (2D)", "implicit")),
     )
     with html.Div(v_if="source === 'file'"):
+        _model_card()
         # The input clears itself after each upload, so the name is shown only by the card.
-        with (
-            v3.VCard(v_if="file_path", variant="tonal", classes="pa-3 mb-3"),
-            html.Div(classes="d-flex align-center"),
-        ):
-            v3.VIcon("mdi-file-cad-box", classes="mr-3")
-            with html.Div(style="min-width:0"):
-                html.Div(
-                    "{{ file_path.split(/[\\\\/]/).pop() }}",
-                    classes="font-weight-medium text-truncate",
-                    title=("file_path.split(/[\\\\/]/).pop()",),
-                )
-                with html.Div(v_if="model_info", classes="mt-1"):
-                    v3.VChip(
-                        "{{ model_dim === 3 ? '3D solid' : '2D shape' }}",
-                        size="x-small",
-                        color="primary",
-                        variant="flat",
-                        classes="mb-1",
-                    )
-                    with html.Div(classes="text-caption"):
-                        html.Span("Size ", classes="text-medium-emphasis")
-                        html.Span("{{ model_count }}")
-                    with html.Div(classes="text-caption"):
-                        html.Span("Extent ", classes="text-medium-emphasis")
-                        html.Span("{{ model_extent }}")
-                html.Div("Loading...", v_else=True, classes="text-caption text-medium-emphasis")
         v3.VFileInput(
             v_model=("upload", None),
             label=("file_path ? 'Replace model file' : 'Choose a model file'",),
             accept=ACCEPT,
+            clearable=False,
             prepend_icon="",
-            prepend_inner_icon="mdi-upload",
+            prepend_inner_icon="mdi-folder-open-outline",
             hide_details=True,
             **_DENSE,
         )
-        _note(
-            "STL, OBJ and BREP files have no units: their numbers are read as millimetres. "
-            "STEP, IGES and 3MF files carry their own.",
-            v_if="/\\.(stl|obj|brep)$/i.test(file_path)",
-        )
+        with html.Div(v_if="file_path"):
+            _heading("Import options")
+            _note(
+                "STL, OBJ and BREP files have no units: their numbers are read as millimetres. "
+                "STEP, IGES and 3MF files carry their own.",
+                v_if="/\\.(stl|obj|brep)$/i.test(file_path)",
+            )
+            _field(
+                "chord_tolerance",
+                "CAD chord tolerance (mm)",
+                "Empty = automatic",
+                v_if="/\\.(step|stp|iges|igs|brep)$/i.test(file_path)",
+            )
         with html.Div(v_if="file_path && model_info"):
             with html.Div(v_if="model_dim === 3"):
+                _heading("Checks")
                 _button("Check watertight", actions["check"], primary=True)
                 _note(
                     "A solid must have no holes before it can be meshed. "
@@ -161,18 +182,14 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                     variant="tonal",
                     classes="mb-3",
                 )
+                _heading("Plane cut")
                 _check("slice_enabled", "Mesh a plane cut of this model (2D)")
                 with html.Div(v_if="slice_enabled", classes="mt-2"):
                     _field("slice_point", "Point on the plane (mm)")
                     _field("slice_normal", "Plane normal")
             with html.Div(v_if="model_dim === 2"):
+                _heading("Face")
                 _field("cad_face", "Face number", "Only needed if the file has several faces")
-        _field(
-            "chord_tolerance",
-            "CAD chord tolerance (mm)",
-            "Empty = automatic",
-            v_if="/\\.(step|stp|iges|igs|brep)$/i.test(file_path)",
-        )
     with html.Div(v_if="source === 'implicit'"):
         _formula_inputs()
 
