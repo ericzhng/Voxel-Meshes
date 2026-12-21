@@ -120,6 +120,7 @@ def view_state() -> dict[str, Any]:
         "error": "",
         "model_info": "",
         "model_count": "",
+        "ortho": False,
         "model_extent": "",
         "frame_axes": [1, 0, 0, 0, 1, 0, 0, 0, 1],
         "watertight": "",
@@ -233,6 +234,7 @@ class Controller:
         self.scene.show_points(self._picked)
         if reset_camera:
             self.scene.look_at(frame)
+            self.state["ortho"] = self.scene.parallel
         self._refresh()
 
     def _show_guides(self, frame: api.Frame) -> None:
@@ -714,7 +716,19 @@ class Controller:
         """Show the view saved with a project."""
         if self.scene is not None and camera is not None:
             self.scene.set_camera(camera)
+            self.state["ortho"] = self.scene.parallel
             self._refresh()
+
+    def toggle_projection(self, camera: dict[str, Any]) -> None:
+        """Switch the 3D view between orthographic and perspective.
+
+        Args:
+            camera: The camera of the browser view, so that the user's viewpoint is kept.
+        """
+        if self.scene is None or not camera:
+            return
+        self.state["ortho"] = self.scene.toggle_projection(camera)
+        self._refresh()
 
     # -- save ------------------------------------------------------------------------------
     def _require_result(self) -> api.MeshResult:

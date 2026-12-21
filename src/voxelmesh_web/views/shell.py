@@ -196,7 +196,9 @@ def build_project_dialogs(actions: dict[str, Callable[..., Any]]) -> None:
             )
 
 
-_GIZMO_COLORS = ("#e5484d", "#46a758", "#3e63dd")  # e1, e2, e3: red, green, blue
+# Blender's axis colours: X red, Y green, Z blue.
+_GIZMO_COLORS = ("#ff3352", "#8bdc00", "#2890ff")
+_GIZMO_LABELS = ("X", "Y", "Z")
 _GIZMO_SIZE = 96
 
 
@@ -206,17 +208,24 @@ def _axis_math(index: int) -> str:
 
 
 def _gizmo_svg() -> str:
+    """Navigation gizmo in Blender's style.
+
+    Ids 0-2 are the positive axes (line, lettered ball) and 3-5 the negative ones (small ring).
+    """
     half = _GIZMO_SIZE // 2
     box = f"{-half} {-half} {_GIZMO_SIZE} {_GIZMO_SIZE}"
     parts = [f'<svg width="{_GIZMO_SIZE}" height="{_GIZMO_SIZE}" viewBox="{box}">']
     parts.append('<circle r="45" fill="#ffffff" fill-opacity="0.35"/>')
-    for i, color in enumerate(_GIZMO_COLORS):
+    for i, (color, label) in enumerate(zip(_GIZMO_COLORS, _GIZMO_LABELS, strict=True)):
         parts.append(
-            f'<g id="gizmo-{i}"><line stroke="{color}" stroke-width="3.5" stroke-linecap="round"/>'
-            f'<circle r="10" fill="{color}"/>'
-            '<text text-anchor="middle" dy="4" font-size="13" fill="#fff" font-style="italic" '
-            f"font-family=\"'Cambria Math','STIX Two Math',serif\">e"
-            f'<tspan font-size="9" font-style="normal" dy="3">{i + 1}</tspan></text></g>'
+            f'<g id="gizmo-{i}"><line stroke="{color}" stroke-width="3" stroke-linecap="round"/>'
+            f'<circle r="9" fill="{color}"/>'
+            '<text text-anchor="middle" dy="4.5" font-size="12.5" font-weight="700" '
+            f'fill="#1f2328" font-family="Arial,Helvetica,sans-serif">{label}</text></g>'
+        )
+        parts.append(
+            f'<g id="gizmo-{i + 3}"><circle r="6" fill="{color}" fill-opacity="0.35" '
+            f'stroke="{color}" stroke-width="1.5"/></g>'
         )
     parts.append("</svg>")
     return "".join(parts)
@@ -235,19 +244,23 @@ _OVERLAY_SCRIPT = """
   const unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
   const gizmo = (camera, axes, forward, right, up) => {
     if (!document.getElementById("gizmo-0")) return;
-    const items = [0, 1, 2].map((i) => {
+    const items = [];
+    for (let i = 0; i < 3; i++) {
       const a = axes.slice(3 * i, 3 * i + 3);
-      return { i, x: dot(a, right) * reach, y: -dot(a, up) * reach, depth: dot(a, forward) };
-    });
-    items.sort((p, q) => q.depth - p.depth);  // far axes first, so near ones are drawn on top
-    for (const { i, x, y, depth } of items) {
-      const g = document.getElementById("gizmo-" + i);
+      for (const sign of [1, -1]) {
+        items.push({ id: sign > 0 ? i : i + 3, x: sign * dot(a, right) * reach,
+                     y: -sign * dot(a, up) * reach, depth: sign * dot(a, forward) });
+      }
+    }
+    items.sort((p, q) => q.depth - p.depth);  // far balls first, so near ones are drawn on top
+    for (const { id, x, y, depth } of items) {
+      const g = document.getElementById("gizmo-" + id);
       g.parentNode.appendChild(g);
-      g.setAttribute("opacity", depth > 0.05 ? "0.55" : "1");
-      const line = g.querySelector("line");
-      line.setAttribute("x2", x); line.setAttribute("y2", y);
+      g.setAttribute("opacity", depth > 0.05 ? "0.6" : "1");
+      const line = g.querySelector("line"), text = g.querySelector("text");
+      if (line) { line.setAttribute("x2", x); line.setAttribute("y2", y); }
       g.querySelector("circle").setAttribute("transform", `translate(${x} ${y})`);
-      g.querySelector("text").setAttribute("transform", `translate(${x} ${y})`);
+      if (text) text.setAttribute("transform", `translate(${x} ${y})`);
     }
   };
   // A tick such as "-2.5e-05" as MathML: a true minus sign and "-2.5 x 10^-5".
@@ -338,7 +351,7 @@ def build_view_overlays() -> None:
     html.Div(
         v_html=("gizmo_svg", _gizmo_svg()),
         v_if="model_info",
-        title="Frame axes e₁, e₂, e₃",
+        title="Frame axes X, Y, Z (e₁, e₂, e₃)",
         style="position:absolute;left:10px;bottom:10px;z-index:2;pointer-events:none",
     )
     html.Div(
@@ -363,6 +376,25 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         html.Div(style="position:absolute;top:12px;left:12px;z-index:2", v_if="model_info"),
         v3.VCard(elevation=2, classes="d-flex align-center pa-1"),
     ):
+        v3.VBtn(
+            icon=("ortho ? 'mdi-perspective-less' : 'mdi-perspective-more'",),
+            title=(
+                "ortho ? 'Orthographic view: switch to perspective' "
+                ": 'Perspective view: switch to orthographic'",
+            ),
+            size="small",
+            variant="text",
+            color=("ortho ? 'primary' : undefined",),
+            v_if="dimension == 3",
+            click=(actions["projection"], f"[{CAMERA}]"),
+        )
+        _tool(
+            "mdi-fit-to-screen-outline",
+            "Fit the model in the window",
+            v_if="dimension == 3",
+            click="trame.refs.view.resetCamera()",
+        )
+        v3.VDivider(vertical=True, classes="mx-1", v_if="dimension == 3")
         for name, tip in _VIEWS:
             v3.VBtn(
                 name,

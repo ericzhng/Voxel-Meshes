@@ -404,6 +404,41 @@ class Scene:
         self.plotter.reset_camera_clipping_range()
         self.camera_moved = True
 
+    @property
+    def parallel(self) -> bool:
+        """Whether the camera is orthographic (parallel projection)."""
+        return self._parallel
+
+    def toggle_projection(self, data: Mapping[str, Any]) -> bool:
+        """Switch the view between orthographic and perspective, keeping the framing.
+
+        Args:
+            data: The camera of the browser view, as for :meth:`set_camera`.
+
+        Returns:
+            True if the view is orthographic afterwards.
+        """
+        self.set_camera(data)
+        camera = self.camera
+        tangent = math.tan(math.radians(camera.view_angle) / 2)
+        position = np.asarray(camera.position, dtype=np.float64)
+        focal = np.asarray(camera.focal_point, dtype=np.float64)
+        distance = float(np.linalg.norm(focal - position))
+        if self._parallel:
+            # Back to perspective at the distance that shows the same part of the scene.
+            if tangent > 0:
+                distance = camera.parallel_scale / tangent
+                position = focal + (position - focal) / np.linalg.norm(position - focal) * distance
+                camera.position = tuple(float(v) for v in position)
+            camera.parallel_projection = False
+        else:
+            camera.parallel_scale = distance * tangent
+            camera.parallel_projection = True
+        self._parallel = bool(camera.parallel_projection)
+        self.plotter.reset_camera_clipping_range()
+        self.camera_moved = True
+        return self._parallel
+
     def look_at(self, frame: api.Frame | None) -> None:
         """Reset the camera; 2D meshes are seen along their normal."""
         if frame is not None and frame.dimension == 2:

@@ -245,6 +245,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "open_project": guarded(lambda: session.open_project(state.project_path)),
         "view": guarded(session.view),
         "align": guarded(session.align_frame),
+        "projection": guarded(session.toggle_projection),
     }
 
     server.trigger("project_new")(project_new)

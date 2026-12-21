@@ -696,3 +696,21 @@ def test_mathml_rejects_non_formulas(text: str) -> None:
     from voxelmesh_web.mathml import to_mathml
 
     assert to_mathml(text) == ""
+
+
+def test_projection_toggle_keeps_the_framing() -> None:
+    scene = Scene()
+    camera = {
+        "position": [0.0, 0.0, 10.0],
+        "focalPoint": [0.0, 0.0, 0.0],
+        "viewUp": [0.0, 1.0, 0.0],
+        "parallelProjection": False,
+        "parallelScale": 1.0,
+        "viewAngle": 30.0,
+    }
+    assert scene.toggle_projection(camera) is True
+    expected = 10.0 * np.tan(np.radians(15.0))
+    assert scene.camera.parallel_scale == pytest.approx(expected, rel=1e-9)
+    back = {**camera, "parallelProjection": True, "parallelScale": expected}
+    assert scene.toggle_projection(back) is False
+    assert scene.camera.position == pytest.approx((0.0, 0.0, 10.0), abs=1e-9)
