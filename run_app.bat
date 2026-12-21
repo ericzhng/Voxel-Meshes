@@ -2,6 +2,8 @@
 rem Start the Voxel Meshes web UI and open it in the default browser.
 rem
 rem Usage: run_app.bat [trame options]     e.g.  run_app.bat --port 8090
+rem The app restarts by itself when a .py file under src changes; reload the browser tab then.
+rem Set VOXELMESH_NOWATCH=1 to run once without the watcher.
 rem Set VOXELMESH_PYTHON to use another interpreter than conda env env_api.
 rem
 rem Author: Hui Zhang <buaa.zhanghui@gmail.com>
@@ -21,7 +23,11 @@ rem The package need not be installed: import it from src next to this file.
 set "PYTHONPATH=%~dp0src;%PYTHONPATH%"
 
 echo Starting Voxel Meshes. Close this window or press Ctrl+C to stop.
-"%VOXELMESH_PYTHON%" -m voxelmesh_web %*
+if defined VOXELMESH_NOWATCH (
+    "%VOXELMESH_PYTHON%" -m voxelmesh_web %*
+) else (
+    "%VOXELMESH_PYTHON%" "%~dp0scripts\watch_run.py" %*
+)
 if errorlevel 1 (
     echo.
     echo The app stopped with an error. See the messages above.
