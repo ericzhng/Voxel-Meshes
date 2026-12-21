@@ -22,6 +22,8 @@ from voxelmesh_web import picking
 # ParaView defaults: a light solid colour with dark blue edges.
 _SURFACE_COLOR = "#e6e6e6"
 _EDGE_COLOR = "#000080"
+_FEATURE_ANGLE = 30.0  # degrees, ParaView's default
+GEOMETRY_MODES = ("points", "wire", "surface", "edges", "feature", "outline")
 _SET_COLORS = ("orange", "magenta", "cyan", "yellow", "lime", "red", "blue", "brown")
 # name -> (direction towards the eye, up), both in frame coordinates (e1, e2, e3).
 VIEWS = {
@@ -260,20 +262,22 @@ class Scene:
         mode: str = "wire",
         surface: api.TriSurface | None = None,
     ) -> None:
-        """Model as in ParaView's representations, or a faint wireframe over a mesh.
+        """Model in one of ParaView's representations, or a faint wireframe over a mesh.
 
         Args:
             geometry: Surface or region.
             overlay: Draw a faint wireframe over a mesh instead; ``mode`` is ignored.
-            mode: ``"wire"`` (all triangle edges), ``"surface"`` (shaded) or ``"edges"``
-                (shaded with the triangle edges).
+            mode: One of :data:`GEOMETRY_MODES`: ``"points"``, ``"wire"``, ``"surface"``,
+                ``"edges"`` (surface with edges), ``"feature"`` (boundary, sharp and
+                non-manifold edges) or ``"outline"`` (bounding box).
             surface: Triangles of the model file; a 2D region has none of its own. Without it
-                every mode shows the outline.
+                every mode shows the outline of the region.
         """
         if overlay:
             data = geometry_data(geometry)
             self._put("outline", data, style="wireframe", color="gray", opacity=0.4)
-        elif surface is None:
+            return
+        if surface is None:
             self._put(
                 "geom",
                 geometry_data(geometry),
@@ -282,26 +286,37 @@ class Scene:
                 show_scalar_bar=False,
                 line_width=3,
             )
-        elif mode == "wire":
+            return
+        data = geometry_data(surface)
+        name = f"geom_{mode}"
+        if mode == "points":
             self._put(
-                "geom_wire",
-                geometry_data(surface),
-                style="wireframe",
+                name,
+                data,
+                style="points",
                 color=_EDGE_COLOR,
-                line_width=1,
+                point_size=4,
+                render_points_as_spheres=True,
                 lighting=False,
             )
+        elif mode == "wire":
+            self._put(name, data, style="wireframe", color=_EDGE_COLOR, lighting=False)
         elif mode == "edges":
-            self._put(
-                "geom_edges",
-                geometry_data(surface),
-                color=_SURFACE_COLOR,
-                show_edges=True,
-                edge_color=_EDGE_COLOR,
-                line_width=1,
+            self._put(name, data, color=_SURFACE_COLOR, show_edges=True, edge_color=_EDGE_COLOR)
+        elif mode == "feature":
+            lines = data.extract_feature_edges(
+                feature_angle=_FEATURE_ANGLE,
+                boundary_edges=True,
+                non_manifold_edges=True,
+                feature_edges=True,
+                manifold_edges=False,
             )
+            if lines.n_cells:  # a smooth closed body has none
+                self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
+        elif mode == "outline":
+            self._put(name, data.outline(), color=_EDGE_COLOR, line_width=2, lighting=False)
         else:
-            self._put("geom_surf", geometry_data(surface), color=_SURFACE_COLOR)
+            self._put("geom_surface", data, color=_SURFACE_COLOR)
 
     def show_bbox(
         self, frame: api.Frame, low: NDArray[np.float64], high: NDArray[np.float64]
@@ -498,6 +513,7 @@ def set_color(number: int) -> str:
 
 
 __all__ = [
+    "GEOMETRY_MODES",
     "Scene",
     "format_length",
     "geometry_data",

@@ -461,9 +461,12 @@ def _scale_menu() -> None:
 
 
 _GEOM_MODES = (
+    ("points", "mdi-dots-grid", "Points"),
     ("wire", "mdi-vector-triangle", "Wireframe"),
     ("surface", "mdi-square", "Surface"),
     ("edges", "mdi-square-outline", "Surface with edges"),
+    ("feature", "mdi-vector-polygon", "Feature edges (boundary and sharp edges)"),
+    ("outline", "mdi-vector-square", "Outline (bounding box)"),
 )
 
 
