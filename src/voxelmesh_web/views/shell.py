@@ -217,28 +217,19 @@ def _gizmo_svg() -> str:
     return "".join(parts)
 
 
-# Draws the frame axes (state ``frame_axes``) as seen by the browser camera, like Blender's
-# navigation gizmo. The browser renders the scene itself, so it is done here and not by VTK.
-_GIZMO_SCRIPT = """
+# Draws, as the browser camera sees the scene, the frame axes (state ``frame_axes``) like
+# Blender's navigation gizmo and the tick labels of the grid (state ``grid_ticks``). The browser
+# renders the scene itself, so this is done here and not by VTK.
+_OVERLAY_SCRIPT = """
 (() => {
   const reach = 22;
-  let last = "";
+  const colors = ["#c8353b", "#2f8a45", "#2f50c8"];
+  let last = "", built = "", labels = [];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   const unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
-  const tick = () => {
-    requestAnimationFrame(tick);
-    const t = window.trame;
-    const view = t && t.refs && t.refs.view;
-    const camera = view && view.getCamera ? view.getCamera() : null;
-    const axes = t && t.state ? t.state.get("frame_axes") : null;
-    if (!camera || !axes || !document.getElementById("gizmo-0")) return;
-    const key = JSON.stringify([camera.position, camera.focalPoint, camera.viewUp, axes]);
-    if (key === last) return;
-    last = key;
-    const forward = unit(camera.focalPoint.map((v, i) => v - camera.position[i]));
-    const right = unit(cross(forward, camera.viewUp));
-    const up = cross(right, forward);
+  const gizmo = (camera, axes, forward, right, up) => {
+    if (!document.getElementById("gizmo-0")) return;
     const items = [0, 1, 2].map((i) => {
       const a = axes.slice(3 * i, 3 * i + 3);
       return { i, x: dot(a, right) * reach, y: -dot(a, up) * reach, depth: dot(a, forward) };
@@ -254,14 +245,68 @@ _GIZMO_SCRIPT = """
       g.querySelector("text").setAttribute("transform", `translate(${x} ${y})`);
     }
   };
+  const ticks = (camera, list, forward, right, up) => {
+    const layer = document.getElementById("tick-layer");
+    if (!layer) return;
+    const key = JSON.stringify(list);
+    if (key !== built || labels.length !== layer.children.length) {
+      built = key;
+      layer.replaceChildren();
+      labels = list.map((tick) => {
+        const el = document.createElement("span");
+        el.textContent = tick.t;
+        el.style.cssText = "position:absolute;font:11px sans-serif;white-space:nowrap;" +
+          "transform:translate(-50%,-50%);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;" +
+          "color:" + colors[tick.a];
+        layer.appendChild(el);
+        return el;
+      });
+    }
+    const w = layer.clientWidth, h = layer.clientHeight;
+    const tangent = Math.tan(camera.viewAngle * Math.PI / 360);
+    list.forEach((tick, i) => {
+      const v = tick.p.map((c, k) => c - camera.position[k]);
+      const depth = dot(v, forward);
+      const half = camera.parallelProjection ? camera.parallelScale : depth * tangent;
+      const el = labels[i];
+      const visible = half > 0 && (depth > 0 || camera.parallelProjection);
+      if (!visible) { el.style.display = "none"; return; }
+      el.style.display = "";
+      el.style.left = ((dot(v, right) / (half * w / h) + 1) / 2 * w) + "px";
+      el.style.top = ((1 - dot(v, up) / half) / 2 * h) + "px";
+    });
+  };
+  const tick = () => {
+    requestAnimationFrame(tick);
+    const t = window.trame;
+    const view = t && t.refs && t.refs.view;
+    const camera = view && view.getCamera ? view.getCamera() : null;
+    if (!camera || !t.state) return;
+    const axes = t.state.get("frame_axes"), list = t.state.get("grid_ticks") || [];
+    const layer = document.getElementById("tick-layer");
+    const key = JSON.stringify([camera, axes, list, layer && layer.clientWidth,
+                                layer && layer.clientHeight]);
+    if (key === last) return;
+    last = key;
+    const forward = unit(camera.focalPoint.map((v, i) => v - camera.position[i]));
+    const right = unit(cross(forward, camera.viewUp));
+    const up = cross(right, forward);
+    gizmo(camera, axes, forward, right, up);
+    ticks(camera, list, forward, right, up);
+  };
   tick();
 })();
 """
 
 
-def build_axes_gizmo() -> None:
-    """Small frame axes at the bottom left of the 3D view; they turn with the camera."""
-    client.Script(_GIZMO_SCRIPT)
+def build_view_overlays() -> None:
+    """Frame axes gizmo at the bottom left of the 3D view and the grid tick labels."""
+    client.Script(_OVERLAY_SCRIPT)
+    html.Div(
+        v_if="model_info",
+        id="tick-layer",
+        style="position:absolute;inset:0;overflow:hidden;z-index:1;pointer-events:none",
+    )
     html.Div(
         v_html=("gizmo_svg", _gizmo_svg()),
         v_if="model_info",
@@ -269,8 +314,8 @@ def build_axes_gizmo() -> None:
         style="position:absolute;left:10px;bottom:10px;z-index:2;pointer-events:none",
     )
     html.Div(
-        "{{ grid_step }}",
-        v_if="model_info && grid_step",
+        "{{ [grid_step, bbox_size].filter(Boolean).join('   ') }}",
+        v_if="model_info && (grid_step || bbox_size)",
         classes="text-caption text-medium-emphasis",
         style="position:absolute;left:80px;bottom:12px;z-index:2;pointer-events:none",
     )
@@ -318,6 +363,12 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             "Show grid lines",
             click="show_grid = !show_grid",
             color=("show_grid ? 'primary' : undefined",),
+        )
+        _tool(
+            "mdi-cube-outline",
+            "Show the bounding box of the model",
+            click="show_bbox = !show_bbox",
+            color=("show_bbox ? 'primary' : undefined",),
         )
         _tool(
             "mdi-vector-polyline",

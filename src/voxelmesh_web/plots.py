@@ -17,7 +17,9 @@ from voxelmesh import api
 _COLORS = ("#d32f2f", "#388e3c", "#1976d2")
 
 
-def spacing_svg(grid: api.RectilinearGrid, width: int = 300, height: int = 80) -> str:
+def spacing_svg(
+    grid: api.RectilinearGrid, width: int = 300, height: int = 80, unit: str = "m"
+) -> str:
     """Cell size along each axis as stacked step plots."""
     rows = []
     for axis, nodes in enumerate(grid.nodes):
@@ -28,7 +30,8 @@ def spacing_svg(grid: api.RectilinearGrid, width: int = 300, height: int = 80) -
             f"{x[i]:.1f},{y[i]:.1f} {x[i + 1]:.1f},{y[i]:.1f}" for i in range(len(sizes))
         )
         color = _COLORS[axis]
-        label = f"e{axis + 1}: {len(sizes)} cells, {sizes.min():.3g} to {sizes.max():.3g} m"
+        span = f"{sizes.min():.3g} to {sizes.max():.3g} {unit}".rstrip()
+        label = f"e{axis + 1}: {len(sizes)} cells, {span}"
         rows.append(
             f'<text x="5" y="{axis * height + 12}" font-size="11" fill="{color}">'
             f"{escape(label)}</text>"

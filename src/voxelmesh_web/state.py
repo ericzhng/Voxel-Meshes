@@ -22,7 +22,6 @@ def default_state() -> dict[str, Any]:
         "source": "file",
         "model_dim": 0,
         "file_path": "",
-        "units": "mm",
         "dimension": 3,
         "cad_face": "",
         "chord_tolerance": "",
@@ -245,7 +244,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
         ValueError: For unparsable or invalid fields.
     """
     dimension = int(state["dimension"])
-    source: dict[str, Any] = {"dimension": dimension, "units": state["units"]}
+    source: dict[str, Any] = {"dimension": dimension, "units": "m"}
     if state["source"] == "implicit":
         f, window = formula_region(state)
         source["implicit"] = {
@@ -324,7 +323,6 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
     source, grid, voxel = data["input"], data["grid"], data["voxelize"]
     state.update(
         dimension=source["dimension"],
-        units=source["units"],
         file_path=source["path"] or "",
         cad_face="" if source["cad_face"] is None else str(source["cad_face"]),
         chord_tolerance="" if source["chord_tolerance"] is None else source["chord_tolerance"],

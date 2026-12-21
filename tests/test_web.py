@@ -30,7 +30,7 @@ pytestmark = pytest.mark.web
 
 def _session(tmp_path: Path) -> Controller:
     path = tmp_path / "box.stl"
-    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path, units="m")
     session = Controller({})
     session.state.update(file_path=str(path), n="", h="0.01")
     return session
@@ -253,7 +253,7 @@ def test_align_frame_follows_a_tilted_box(tmp_path: Path) -> None:
     tip = np.array([[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]])
     turn = tip @ spin
     path = tmp_path / "tilted.stl"
-    write_stl(api.TriSurface.create(box.vertices @ turn.T, box.triangles), path)
+    write_stl(api.TriSurface.create(box.vertices @ turn.T, box.triangles), path, units="m")
     session = Controller({})
     # Just above 10 mm: STL stores single precision, so 60 mm may read as 60.000001 mm.
     session.state.update(file_path=str(path), n="", h="0.0101")
@@ -351,7 +351,7 @@ def test_geometry_reloads_when_input_settings_change(tmp_path: Path) -> None:
     assert session.needs_load()
     session.load()
     assert not session.needs_load()
-    session.state["units"] = "m"
+    session.state["chord_tolerance"] = "0.001"
     assert session.needs_load()
     session.load()
     assert not session.needs_load()
@@ -361,16 +361,16 @@ def test_geometry_reloads_when_input_settings_change(tmp_path: Path) -> None:
 
 def _open_box(path: Path) -> None:
     box = shapes.box((0, 0, 0), (0.04, 0.03, 0.02))
-    write_stl(type(box)(box.vertices, box.triangles[:-2], box.face_tag[:-2]), path)
+    write_stl(type(box)(box.vertices, box.triangles[:-2], box.face_tag[:-2]), path, units="m")
 
 
 def test_upload_detects_dimension_and_checks_watertight(tmp_path: Path) -> None:
     session = Controller({})
     box, hole, flat = tmp_path / "box.stl", tmp_path / "hole.stl", tmp_path / "flat.stl"
-    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), box)
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), box, units="m")
     _open_box(hole)
     square = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
-    write_stl(api.TriSurface.create(square, np.array([[0, 1, 2], [0, 2, 3]])), flat)
+    write_stl(api.TriSurface.create(square, np.array([[0, 1, 2], [0, 2, 3]])), flat, units="m")
 
     session.upload("box.stl", box.read_bytes())
     assert (session.state["model_dim"], session.state["dimension"]) == (3, 3)
@@ -429,13 +429,16 @@ def test_formula_inputs_are_validated() -> None:
 
 
 def test_reference_grid_spacing_and_lines() -> None:
-    from voxelmesh_web.render import format_length, nice_step, reference_grid
+    from voxelmesh_web.render import format_length, length_unit, nice_step, reference_grid
 
     assert nice_step(0.1) == pytest.approx(0.01)  # 100 mm -> 10 mm
     assert nice_step(0.37) == pytest.approx(0.05)
     assert nice_step(2.0) == pytest.approx(0.2)
-    assert format_length(0.01) == "10 mm"
-    assert format_length(2.5) == "2.5 m"
+    assert length_unit(0.1, True) == (1e-3, "mm")
+    assert length_unit(2.0, True) == (1.0, "m")
+    assert length_unit(0.1, False) == (1.0, "")
+    assert format_length(0.01, 1e-3, "mm") == "10 mm"
+    assert format_length(0.030000000000000002, 1e-3) == "30"
     low, high = np.array([0.0, 0.0, 0.0]), np.array([0.1, 0.06, 0.02])
     walls = reference_grid(low, high, 0.01)
     assert walls.shape[1:] == (2, 3)
@@ -447,11 +450,35 @@ def test_reference_grid_spacing_and_lines() -> None:
 
 def test_grid_is_drawn_and_can_be_hidden(tmp_path: Path) -> None:
     path = tmp_path / "box.stl"
-    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path, units="m")
     session = Controller({}, Scene())
     session.state.update(file_path=str(path), n="", h="0.01")
     session.load()
-    assert session.state["grid_step"] == "Grid 5 mm"  # 40 mm box
+    assert session.state["grid_step"] == "Grid 0.005"  # a unitless 0.04 box
     session.state["show_grid"] = False
     session.redraw()
     assert session.state["grid_step"] == ""
+
+
+def test_guides_have_tick_labels_bbox_and_units(tmp_path: Path) -> None:
+    path = tmp_path / "box.stl"
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path, units="m")
+    session = Controller({}, Scene())
+    session.state.update(file_path=str(path), n="", h="0.01")
+    session.load()
+    assert not session.units_known()  # STL carries no units
+    assert session.state["unit_suffix"] == ""
+    assert session.state["grid_step"] == "Grid 0.005"
+    labels = {(t["a"], t["t"]) for t in session.state["grid_ticks"]}
+    assert (0, "0") in labels
+    assert (0, "0.04") in labels
+    assert (2, "0.02") in labels
+    assert session.state["bbox_size"] == ""
+    session.state["show_bbox"] = True
+    session.redraw()
+    assert session.state["bbox_size"] == "Box 0.04 x 0.03 x 0.02"
+    session.state["show_grid"] = False
+    session.redraw()
+    assert session.state["grid_ticks"] == []
+    session.state["file_path"] = str(tmp_path / "part.step")
+    assert session.units_known()

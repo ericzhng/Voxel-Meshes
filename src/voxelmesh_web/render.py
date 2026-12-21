@@ -57,12 +57,26 @@ def nice_step(extent: float, divisions: int = 10) -> float:
     return 10.0 * power
 
 
-def format_length(value: float) -> str:
-    """Length in metres as text in m, mm or um, e.g. ``0.01`` -> ``"10 mm"``."""
-    for scale, unit in ((1.0, "m"), (1e-3, "mm"), (1e-6, "um")):
-        if value >= 0.999 * scale or unit == "um":
-            return f"{value / scale:.4g} {unit}"
-    raise AssertionError("unreachable")
+def length_unit(extent: float, known: bool) -> tuple[float, str]:
+    """Display unit for lengths of about ``extent``.
+
+    Args:
+        extent: Size (m) of the model.
+        known: Whether the model has real units; otherwise numbers are shown as they are.
+
+    Returns:
+        Metres per displayed unit and its name (empty for a unitless model).
+    """
+    if not known:
+        return 1.0, ""
+    if extent >= 1.0:
+        return 1.0, "m"
+    return (1e-3, "mm") if extent >= 1e-3 else (1e-6, "um")
+
+
+def format_length(value: float, scale: float = 1.0, name: str = "") -> str:
+    """Length as text in a display unit, e.g. ``format_length(0.01, 1e-3, "mm")`` -> ``"10 mm"``."""
+    return f"{round(value / scale, 6) + 0.0:.6g} {name}".strip()
 
 
 def reference_grid(
@@ -267,6 +281,20 @@ class Scene:
                 line_width=3,
             )
 
+    def show_bbox(
+        self, frame: api.Frame, low: NDArray[np.float64], high: NDArray[np.float64]
+    ) -> None:
+        """Edges of the model's bounding box in the frame."""
+        dim = len(low)
+        corners = np.array(
+            [[(low, high)[(i >> a) & 1][a] for a in range(dim)] for i in range(2**dim)]
+        )
+        lines = [
+            [2, i, i | (1 << a)] for i in range(2**dim) for a in range(dim) if not i & (1 << a)
+        ]
+        data = pv.PolyData(frame.to_global(corners), lines=np.array(lines).ravel())
+        self._put("bbox", data, color="#1f2933", line_width=1.5, lighting=False)
+
     def show_reference_grid(self, frame: api.Frame, segments: NDArray[np.float64]) -> None:
         """Light grid lines, given as local segments ``(S, 2, d)`` of a frame."""
         dim = segments.shape[-1]
@@ -425,6 +453,7 @@ __all__ = [
     "Scene",
     "format_length",
     "geometry_data",
+    "length_unit",
     "nice_step",
     "picking",
     "reference_grid",

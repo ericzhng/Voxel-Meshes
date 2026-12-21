@@ -31,11 +31,11 @@ from voxelmesh_web.state import (
     mesh_dimension,
 )
 from voxelmesh_web.views import (
-    build_axes_gizmo,
     build_drawer,
     build_project_dialogs,
     build_status_bar,
     build_toolbar,
+    build_view_overlays,
     build_view_tools,
 )
 
@@ -67,6 +67,7 @@ _DISPLAY_KEYS = (
     "show_overlay",
     "show_pinch",
     "show_grid",
+    "show_bbox",
 )
 _FORM_KEYS = (
     "normal",
@@ -254,6 +255,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
     @state.change("source", "model_dim", "slice_enabled")
     def on_model_kind(**_: Any) -> None:
+        session.update_units()
         state.dimension = mesh_dimension(state.source, state.model_dim, state.slice_enabled)
 
     shape = state.formula_shape
@@ -356,7 +358,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             html.Div(style="position:relative;width:100%;height:calc(100vh - 78px)"),
         ):
             build_view_tools(actions)
-            build_axes_gizmo()
+            build_view_overlays()
             view["view"] = vtk_widgets.VtkLocalView(
                 scene.plotter.render_window,
                 ref="view",
