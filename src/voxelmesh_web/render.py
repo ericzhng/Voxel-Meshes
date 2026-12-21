@@ -19,6 +19,9 @@ from numpy.typing import NDArray
 from voxelmesh import api
 from voxelmesh_web import picking
 
+# ParaView defaults: a light solid colour with dark blue edges.
+_SURFACE_COLOR = "#e6e6e6"
+_EDGE_COLOR = "#000080"
 _SET_COLORS = ("orange", "magenta", "cyan", "yellow", "lime", "red", "blue", "brown")
 # name -> (direction towards the eye, up), both in frame coordinates (e1, e2, e3).
 VIEWS = {
@@ -105,28 +108,6 @@ def geometry_data(geometry: api.Geometry) -> pv.PolyData:
         lines = np.column_stack([np.full(len(geometry.segments), 2), geometry.segments])
         data = pv.PolyData(geometry.vertices, lines=lines.ravel())
         data.cell_data["tag"] = geometry.edge_tag
-    return data
-
-
-def feature_edges(surface: api.TriSurface) -> pv.PolyData:
-    """CAD edges of a surface: open edges and edges between faces of different tags.
-
-    Returns:
-        Line segments with a ``tag`` cell array.
-    """
-    f = surface.triangles
-    edges = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
-    tags = np.tile(surface.face_tag, 3)
-    unique, inverse, count = np.unique(edges, axis=0, return_inverse=True, return_counts=True)
-    inverse = inverse.reshape(-1)
-    low = np.full(len(unique), np.iinfo(np.int64).max)
-    high = np.full(len(unique), np.iinfo(np.int64).min)
-    np.minimum.at(low, inverse, tags)
-    np.maximum.at(high, inverse, tags)
-    keep = (count == 1) | (low != high)
-    lines = np.column_stack([np.full(int(keep.sum()), 2), unique[keep]])
-    data = pv.PolyData(surface.vertices, lines=lines.ravel())
-    data.cell_data["tag"] = low[keep]
     return data
 
 
@@ -276,49 +257,51 @@ class Scene:
         self,
         geometry: api.Geometry,
         overlay: bool = False,
-        mode: str = "surface",
+        mode: str = "wire",
         surface: api.TriSurface | None = None,
     ) -> None:
-        """Model as CAD edges, a shaded surface or its triangles, or a faint wireframe overlay.
+        """Model as in ParaView's representations, or a faint wireframe over a mesh.
 
         Args:
             geometry: Surface or region.
             overlay: Draw a faint wireframe over a mesh instead; ``mode`` is ignored.
-            mode: ``"wire"`` (CAD edges), ``"surface"`` or ``"triangles"`` (surface with edges).
+            mode: ``"wire"`` (all triangle edges), ``"surface"`` (shaded) or ``"edges"``
+                (shaded with the triangle edges).
             surface: Triangles of the model file; a 2D region has none of its own. Without it
                 every mode shows the outline.
         """
         if overlay:
-            self._put(
-                "outline", geometry_data(geometry), style="wireframe", color="gray", opacity=0.4
-            )
-            return
-        if mode == "wire" or surface is None:
             data = geometry_data(geometry)
-            if isinstance(geometry, api.TriSurface):
-                data = feature_edges(geometry)
+            self._put("outline", data, style="wireframe", color="gray", opacity=0.4)
+        elif surface is None:
             self._put(
-                "geom", data, scalars="tag", cmap="tab20", show_scalar_bar=False, line_width=3
-            )
-        elif mode == "triangles":
-            self._put(
-                "geom_tris",
-                geometry_data(surface),
+                "geom",
+                geometry_data(geometry),
                 scalars="tag",
                 cmap="tab20",
                 show_scalar_bar=False,
+                line_width=3,
+            )
+        elif mode == "wire":
+            self._put(
+                "geom_wire",
+                geometry_data(surface),
+                style="wireframe",
+                color=_EDGE_COLOR,
+                line_width=1,
+                lighting=False,
+            )
+        elif mode == "edges":
+            self._put(
+                "geom_edges",
+                geometry_data(surface),
+                color=_SURFACE_COLOR,
                 show_edges=True,
-                edge_color="#486581",
+                edge_color=_EDGE_COLOR,
                 line_width=1,
             )
         else:
-            self._put(
-                "geom_surf",
-                geometry_data(surface),
-                scalars="tag",
-                cmap="tab20",
-                show_scalar_bar=False,
-            )
+            self._put("geom_surf", geometry_data(surface), color=_SURFACE_COLOR)
 
     def show_bbox(
         self, frame: api.Frame, low: NDArray[np.float64], high: NDArray[np.float64]

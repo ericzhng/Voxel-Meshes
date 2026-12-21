@@ -138,7 +138,7 @@ def view_state() -> dict[str, Any]:
         "clip_axis": 0,
         "clip_position": 0.5,
         "show_overlay": False,
-        "geom_mode": "surface",
+        "geom_mode": "wire",
         "show_pinch": True,
         "show_grid": True,
         "show_bbox": False,

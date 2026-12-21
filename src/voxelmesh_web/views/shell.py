@@ -461,9 +461,9 @@ def _scale_menu() -> None:
 
 
 _GEOM_MODES = (
-    ("wire", "mdi-vector-square", "Show the model as wireframe (CAD edges)"),
-    ("surface", "mdi-square", "Show the model as a shaded surface"),
-    ("triangles", "mdi-triangle-outline", "Show the triangles the model file is meshed into"),
+    ("wire", "mdi-vector-triangle", "Wireframe"),
+    ("surface", "mdi-square", "Surface"),
+    ("edges", "mdi-square-outline", "Surface with edges"),
 )
 
 

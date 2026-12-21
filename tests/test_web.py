@@ -753,14 +753,14 @@ def test_geometry_display_modes_of_a_2d_model_file(tmp_path: Path) -> None:
     assert isinstance(session.geometry, PolyRegion)
     assert session.scene is not None
     for mode, name, cells in (
-        ("wire", "geom", 1),
+        ("wire", "geom_wire", 100),
         ("surface", "geom_surf", 100),
-        ("triangles", "geom_tris", 100),
+        ("edges", "geom_edges", 100),
     ):
         session.state["geom_mode"] = mode
         session.redraw()
         actors: Any = session.scene.plotter.renderer.actors
         assert actors[name].visibility
         assert actors[name].mapper.dataset.n_cells >= cells
-        for other in {"geom", "geom_surf", "geom_tris"} - {name}:
+        for other in {"geom_wire", "geom_surf", "geom_edges"} - {name}:
             assert other not in actors or not actors[other].visibility
