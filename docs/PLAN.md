@@ -1,6 +1,8 @@
 # Voxel Meshes: Implementation Plan
 
-Status: M0 to M9 implemented on 2026-12-19; open items and deviations are in §10. Python first;
+Status: M0 to M9 implemented on 2026-12-19 and reviewed against this plan on 2026-12-21: the
+local gate is green (ruff, mypy --strict, 172 tests). CI has not run yet. Open items and
+deviations are in §10. Python first;
 performance-critical kernels designed for a later C++ port ([KERNELS.md](KERNELS.md)). This file
 is the single plan of record.
 
