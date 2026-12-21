@@ -8,6 +8,7 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -33,6 +34,68 @@ VIEWS = {
     )
 }
 _AXIS_COLORS = ("red", "green", "blue")
+
+
+def nice_step(extent: float, divisions: int = 10) -> float:
+    """Round grid spacing that cuts ``extent`` into about ``divisions`` parts.
+
+    Args:
+        extent: Length (m) of the longest side of the model.
+        divisions: Wanted number of grid cells along that side.
+
+    Returns:
+        A spacing (m) of the form 1, 2 or 5 times a power of ten, e.g. 10 mm for 100 mm.
+    """
+    if not extent > 0:
+        return 1.0
+    raw = extent / divisions
+    power = 10.0 ** math.floor(math.log10(raw))
+    mantissa = raw / power
+    for limit, value in ((1.5, 1.0), (3.5, 2.0), (7.5, 5.0)):
+        if mantissa < limit:
+            return value * power
+    return 10.0 * power
+
+
+def format_length(value: float) -> str:
+    """Length in metres as text in m, mm or um, e.g. ``0.01`` -> ``"10 mm"``."""
+    for scale, unit in ((1.0, "m"), (1e-3, "mm"), (1e-6, "um")):
+        if value >= 0.999 * scale or unit == "um":
+            return f"{value / scale:.4g} {unit}"
+    raise AssertionError("unreachable")
+
+
+def reference_grid(
+    low: NDArray[np.float64], high: NDArray[np.float64], step: float
+) -> NDArray[np.float64]:
+    """Grid line segments over a box, on its minimum planes.
+
+    Args:
+        low: Box corner ``(d,)`` with the smallest coordinates (local frame, m).
+        high: Opposite corner ``(d,)``.
+        step: Line spacing (m); lines lie on multiples of it.
+
+    Returns:
+        Segments ``(S, 2, d)``. In 2D one family of lines in the plane; in 3D the three planes
+        through ``low``, like the walls of a ParaView axes grid.
+    """
+    dim = len(low)
+    start = np.floor(low / step + 1e-9) * step
+    stop = np.ceil(high / step - 1e-9) * step
+    ticks = [np.arange(a, b + 0.5 * step, step) for a, b in zip(start, stop, strict=True)]
+    planes = [None] if dim == 2 else range(3)
+    segments = []
+    for normal in planes:
+        axes = [a for a in range(dim) if a != normal]
+        for along, across in (axes, axes[::-1]):
+            for value in ticks[across]:
+                ends = np.tile(np.zeros(dim), (2, 1))
+                if normal is not None:
+                    ends[:, normal] = low[normal]
+                ends[:, across] = value
+                ends[:, along] = (start[along], stop[along])
+                segments.append(ends)
+    return np.array(segments)
 
 
 def geometry_data(geometry: api.Geometry) -> pv.PolyData:
@@ -204,6 +267,14 @@ class Scene:
                 line_width=3,
             )
 
+    def show_reference_grid(self, frame: api.Frame, segments: NDArray[np.float64]) -> None:
+        """Light grid lines, given as local segments ``(S, 2, d)`` of a frame."""
+        dim = segments.shape[-1]
+        points = frame.to_global(segments.reshape(-1, dim))
+        lines = np.column_stack([np.full(len(segments), 2), np.arange(len(points)).reshape(-1, 2)])
+        data = pv.PolyData(points, lines=lines.ravel())
+        self._put("refgrid", data, color="#9aa5b1", opacity=0.7, line_width=1, lighting=False)
+
     def show_frame(
         self,
         frame: api.Frame,
@@ -350,4 +421,14 @@ def set_color(number: int) -> str:
     return _SET_COLORS[number % len(_SET_COLORS)]
 
 
-__all__ = ["Scene", "geometry_data", "picking", "set_color", "set_data", "voxel_surface"]
+__all__ = [
+    "Scene",
+    "format_length",
+    "geometry_data",
+    "nice_step",
+    "picking",
+    "reference_grid",
+    "set_color",
+    "set_data",
+    "voxel_surface",
+]

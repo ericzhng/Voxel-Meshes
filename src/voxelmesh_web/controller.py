@@ -21,7 +21,7 @@ import yaml
 from voxelmesh import api
 from voxelmesh_web import picking, project
 from voxelmesh_web.plots import spacing_svg
-from voxelmesh_web.render import Scene, set_color
+from voxelmesh_web.render import Scene, format_length, nice_step, reference_grid, set_color
 from voxelmesh_web.state import (
     FORMULA_KEYS,
     default_state,
@@ -58,6 +58,7 @@ VIEW_KEYS = (
     "clip_position",
     "show_overlay",
     "show_pinch",
+    "show_grid",
     "save_path",
 )
 
@@ -84,6 +85,8 @@ def view_state() -> dict[str, Any]:
         "clip_position": 0.5,
         "show_overlay": False,
         "show_pinch": True,
+        "show_grid": True,
+        "grid_step": "",
         "pick_mode": "",
         "picked_count": 0,
         "set_name": "",
@@ -162,6 +165,7 @@ class Controller:
                 job = job_from_state(self.state)
                 frame = api.make_frame(job.frame, self.geometry)
                 self.state["frame_axes"] = [float(v) for v in frame.axes.ravel()]
+                self._show_reference_grid(frame)
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
                     self.scene.show_frame(frame, grid, job.grid.breakpoints)
@@ -177,6 +181,19 @@ class Controller:
         if reset_camera:
             self.scene.look_at(frame)
         self._refresh()
+
+    def _show_reference_grid(self, frame: api.Frame) -> None:
+        """Measuring grid around the model, spaced like 10 mm for a 100 mm part."""
+        assert self.scene is not None
+        assert self.geometry is not None
+        if not self.state["show_grid"]:
+            self.state["grid_step"] = ""
+            return
+        local = frame.to_local(self.geometry.vertices)
+        low, high = local.min(axis=0), local.max(axis=0)
+        step = nice_step(float(np.max(high - low)))
+        self.scene.show_reference_grid(frame, reference_grid(low, high, step))
+        self.state["grid_step"] = f"Grid {format_length(step)}"
 
     # -- import ----------------------------------------------------------------------------
     def upload(self, name: str, content: bytes) -> None:

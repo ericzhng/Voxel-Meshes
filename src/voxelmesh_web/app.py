@@ -60,7 +60,14 @@ _STYLE = """
 .vm-tree .v-list-item__spacer { width: 12px !important; }
 .vm-tree .v-list-item { min-height: 32px !important; }
 """
-_DISPLAY_KEYS = ("clip_enabled", "clip_axis", "clip_position", "show_overlay", "show_pinch")
+_DISPLAY_KEYS = (
+    "clip_enabled",
+    "clip_axis",
+    "clip_position",
+    "show_overlay",
+    "show_pinch",
+    "show_grid",
+)
 _FORM_KEYS = (
     "normal",
     "direction",

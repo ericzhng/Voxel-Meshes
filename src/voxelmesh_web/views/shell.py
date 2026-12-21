@@ -268,6 +268,12 @@ def build_axes_gizmo() -> None:
         title="Frame axes 1, 2, 3 = e1, e2, e3",
         style="position:absolute;left:10px;bottom:10px;z-index:2;pointer-events:none",
     )
+    html.Div(
+        "{{ grid_step }}",
+        v_if="model_info && grid_step",
+        classes="text-caption text-medium-emphasis",
+        style="position:absolute;left:80px;bottom:12px;z-index:2;pointer-events:none",
+    )
 
 
 def _tool(icon: str, tip: str, **extra: Any) -> None:
@@ -306,6 +312,12 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             "mdi-axis-arrow-lock",
             "Align the coordinate frame and grid with the model",
             click=actions["align"],
+        )
+        _tool(
+            "mdi-grid",
+            "Show grid lines",
+            click="show_grid = !show_grid",
+            color=("show_grid ? 'primary' : undefined",),
         )
         _tool(
             "mdi-vector-polyline",

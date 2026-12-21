@@ -426,3 +426,32 @@ def test_formula_inputs_are_validated() -> None:
     state.update(formula_shape="custom", fw_x0="1", fw_x1="0")
     with pytest.raises(ValueError, match="drawing area"):
         job_from_state(state)
+
+
+def test_reference_grid_spacing_and_lines() -> None:
+    from voxelmesh_web.render import format_length, nice_step, reference_grid
+
+    assert nice_step(0.1) == pytest.approx(0.01)  # 100 mm -> 10 mm
+    assert nice_step(0.37) == pytest.approx(0.05)
+    assert nice_step(2.0) == pytest.approx(0.2)
+    assert format_length(0.01) == "10 mm"
+    assert format_length(2.5) == "2.5 m"
+    low, high = np.array([0.0, 0.0, 0.0]), np.array([0.1, 0.06, 0.02])
+    walls = reference_grid(low, high, 0.01)
+    assert walls.shape[1:] == (2, 3)
+    assert np.all(walls >= -1e-12)
+    assert np.all(walls <= 0.1 + 1e-12)
+    flat = reference_grid(low[:2], high[:2], 0.01)
+    assert flat.shape == (11 + 7, 2, 2)
+
+
+def test_grid_is_drawn_and_can_be_hidden(tmp_path: Path) -> None:
+    path = tmp_path / "box.stl"
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)
+    session = Controller({}, Scene())
+    session.state.update(file_path=str(path), n="", h="0.01")
+    session.load()
+    assert session.state["grid_step"] == "Grid 5 mm"  # 40 mm box
+    session.state["show_grid"] = False
+    session.redraw()
+    assert session.state["grid_step"] == ""
