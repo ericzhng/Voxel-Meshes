@@ -101,7 +101,7 @@ def _model_card() -> None:
     with v3.VCard(v_if="file_path", variant="tonal", classes="pa-3 mb-3"):
         with html.Div(classes="d-flex align-center mb-2", style="gap:12px"):
             v3.VIcon(
-                ("model_dim === 3 ? 'mdi-cube-outline' : 'mdi-vector-square'",),
+                icon=("model_dim === 3 ? 'mdi-cube-outline' : 'mdi-vector-square'",),
                 size="32",
                 color="primary",
             )
