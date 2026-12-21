@@ -141,16 +141,23 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
     with html.Div(v_if="source === 'file'"):
         _model_card()
         # The input clears itself after each upload, so the name is shown only by the card.
-        v3.VFileInput(
-            v_model=("upload", None),
-            label=("file_path ? 'Replace model file' : 'Choose a model file'",),
-            accept=ACCEPT,
-            clearable=False,
-            prepend_icon="",
-            prepend_inner_icon="mdi-folder-open-outline",
-            hide_details=True,
-            **_DENSE,
-        )
+        with html.Div(classes="d-flex align-center mb-3", style="gap:8px"):
+            v3.VFileInput(
+                v_model=("upload", None),
+                accept=ACCEPT,
+                hide_input=True,
+                prepend_icon=(
+                    "file_path ? 'mdi-file-replace-outline' : 'mdi-folder-open-outline'",
+                ),
+                hide_details=True,
+                density="compact",
+                classes="flex-grow-0",
+                title=("file_path ? 'Replace model file' : 'Choose a model file'",),
+            )
+            html.Span(
+                "{{ file_path ? 'Replace model file' : 'Choose a model file' }}",
+                classes="text-body-2",
+            )
         with html.Div(v_if="file_path"):
             _heading("Import options")
             _note(
