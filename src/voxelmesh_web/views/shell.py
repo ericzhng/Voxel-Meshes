@@ -48,7 +48,6 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
             "{{ project_name || 'Untitled project' }}{{ unsaved ? ' (unsaved)' : '' }}",
             classes="text-body-2 mr-4",
         )
-        html.Span("{{ model_name }}", classes="text-body-2", style="opacity:0.75")
         v3.VSpacer()
         v3.VFileInput(
             v_model=("upload", None),

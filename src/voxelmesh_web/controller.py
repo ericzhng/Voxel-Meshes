@@ -119,6 +119,8 @@ def view_state() -> dict[str, Any]:
         "message": "",
         "error": "",
         "model_info": "",
+        "model_count": "",
+        "model_extent": "",
         "frame_axes": [1, 0, 0, 0, 1, 0, 0, 0, 1],
         "watertight": "",
         "face_ids": [],
@@ -304,6 +306,8 @@ class Controller:
             count = f"{len(geometry.segments)} segments"
             tags = geometry.edge_tag
         self.state["model_info"] = f"{count}, extent {extent} mm"
+        self.state["model_count"] = count
+        self.state["model_extent"] = f"{extent} mm"
         name = Path(str(self.state["file_path"])).name
         self.state["model_name"] = "formula" if self.state["source"] == "implicit" else name
         self.state["message"] = f"Loaded {self.state['model_name']}"
@@ -612,6 +616,8 @@ class Controller:
             "node",
             "model_name",
             "model_info",
+            "model_count",
+            "model_extent",
             "watertight",
             "face_ids",
             "plot_svg",

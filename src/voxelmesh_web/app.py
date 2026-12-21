@@ -289,6 +289,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
                 state.error = "The uploaded file could not be read"
                 return
             session.guard(lambda: session.upload(file_name, bytes(content)))
+            # Clear the input so the name is not repeated and the same file can be sent again.
+            state.upload = None
 
     @state.change(*_FORM_KEYS)
     def on_form(**_: Any) -> None:

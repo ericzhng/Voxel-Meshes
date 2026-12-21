@@ -103,33 +103,48 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
         _options(("Model file (CAD or mesh)", "file"), ("Formula (2D)", "implicit")),
     )
     with html.Div(v_if="source === 'file'"):
+        # The input clears itself after each upload, so the name is shown only by the card.
+        with (
+            v3.VCard(v_if="file_path", variant="tonal", classes="pa-3 mb-3"),
+            html.Div(classes="d-flex align-center"),
+        ):
+            v3.VIcon("mdi-file-cad-box", classes="mr-3")
+            with html.Div(style="min-width:0"):
+                html.Div(
+                    "{{ file_path.split(/[\\\\/]/).pop() }}",
+                    classes="font-weight-medium text-truncate",
+                    title=("file_path.split(/[\\\\/]/).pop()",),
+                )
+                with html.Div(v_if="model_info", classes="mt-1"):
+                    v3.VChip(
+                        "{{ model_dim === 3 ? '3D solid' : '2D shape' }}",
+                        size="x-small",
+                        color="primary",
+                        variant="flat",
+                        classes="mb-1",
+                    )
+                    with html.Div(classes="text-caption"):
+                        html.Span("Size ", classes="text-medium-emphasis")
+                        html.Span("{{ model_count }}")
+                    with html.Div(classes="text-caption"):
+                        html.Span("Extent ", classes="text-medium-emphasis")
+                        html.Span("{{ model_extent }}")
+                html.Div("Loading...", v_else=True, classes="text-caption text-medium-emphasis")
         v3.VFileInput(
             v_model=("upload", None),
-            label="Choose a model file",
+            label=("file_path ? 'Replace model file' : 'Choose a model file'",),
             accept=ACCEPT,
+            prepend_icon="",
+            prepend_inner_icon="mdi-upload",
             hide_details=True,
             **_DENSE,
         )
-        with html.Div(v_if="file_path", classes="text-body-2 mb-3"):
-            html.Div("File: {{ file_path.split(/[\\\\/]/).pop() }}", classes="font-weight-medium")
-            html.Div(
-                "Path: {{ file_path }}",
-                classes="text-medium-emphasis",
-                style="word-break:break-all",
-            )
         _note(
             "STL, OBJ and BREP files have no units: their numbers are read as millimetres. "
             "STEP, IGES and 3MF files carry their own.",
             v_if="/\\.(stl|obj|brep)$/i.test(file_path)",
         )
         with html.Div(v_if="file_path && model_info"):
-            v3.VChip(
-                "{{ model_dim === 3 ? '3D model (solid)' : '2D model (flat shape)' }}",
-                color="primary",
-                variant="tonal",
-                size="small",
-                classes="mb-3",
-            )
             with html.Div(v_if="model_dim === 3"):
                 _button("Check watertight", actions["check"], primary=True)
                 _note(
