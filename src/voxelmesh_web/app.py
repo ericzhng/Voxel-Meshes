@@ -93,7 +93,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     Returns:
         The server and the session controller behind it.
     """
-    server = get_server(name, client_type="vue3")
+    server: Any = get_server(name, client_type="vue3")
     state, ctrl = server.state, server.controller
     scene = Scene()
     view: dict[str, Any] = {}
@@ -284,7 +284,11 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_upload(upload: Any = None, **_: Any) -> None:
         if upload:
             file = ClientFile(upload)
-            session.guard(lambda: session.upload(file.name, bytes(file.content)))
+            file_name, content = file.name, file.content
+            if file_name is None or content is None:
+                state.error = "The uploaded file could not be read"
+                return
+            session.guard(lambda: session.upload(file_name, bytes(content)))
 
     @state.change(*_FORM_KEYS)
     def on_form(**_: Any) -> None:
