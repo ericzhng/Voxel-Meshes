@@ -306,20 +306,11 @@ class Scene:
         grid: api.RectilinearGrid,
         breakpoints: dict[str, list[float]],
     ) -> None:
-        """Grid bounding box and translucent partition planes."""
-        dim = frame.dimension
+        """Translucent planes at the fixed grid lines of a 3D mesh."""
+        if frame.dimension != 3:
+            return
         low = np.array([x[0] for x in grid.nodes])
         high = np.array([x[-1] for x in grid.nodes])
-        corners = np.array(
-            [[(low, high)[(i >> a) & 1][a] for a in range(dim)] for i in range(2**dim)]
-        )
-        lines = [
-            [2, i, i | (1 << a)] for i in range(2**dim) for a in range(dim) if not i & (1 << a)
-        ]
-        box = pv.PolyData(frame.to_global(corners), lines=np.array(lines).ravel())
-        self._put("box", box, color="black", line_width=1)
-        if dim != 3:
-            return
         for name, values in breakpoints.items():
             a = ("e1", "e2", "e3").index(name)
             u, v = (a + 1) % 3, (a + 2) % 3
