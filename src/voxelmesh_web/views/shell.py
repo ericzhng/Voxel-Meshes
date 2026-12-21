@@ -502,7 +502,7 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
                 v_if="dimension == 3",
                 click=(actions["view"], f"['{name}']"),
             ):
-                html.Span(v_html=_view_icon(name), style="display:flex")
+                html.Span(v_html=(f"view_icon_{name}", _view_icon(name)), style="display:flex")
         _tool(
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
