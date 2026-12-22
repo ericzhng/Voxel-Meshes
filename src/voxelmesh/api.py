@@ -15,6 +15,8 @@ from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.grid import RectilinearGrid
+from voxelmesh.io.cad import SUFFIXES as CAD_SUFFIXES
+from voxelmesh.io.cad import cad_face_ids
 from voxelmesh.io.load import detect_dimension, load_surface
 from voxelmesh.io.project import load_project, save_project
 from voxelmesh.mesh.topology import boundary_faces, face_edges
@@ -33,6 +35,7 @@ from voxelmesh.pipeline import (
 from voxelmesh.sets import NamedSet
 
 __all__ = [
+    "CAD_SUFFIXES",
     "CELL_BUDGET",
     "Frame",
     "Geometry",
@@ -44,6 +47,7 @@ __all__ = [
     "TriSurface",
     "VoxelMesh",
     "boundary_faces",
+    "cad_face_ids",
     "check_surface",
     "detect_dimension",
     "export",

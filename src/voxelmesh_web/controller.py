@@ -134,6 +134,7 @@ def view_state() -> dict[str, Any]:
         "frame_axes": [1, 0, 0, 0, 1, 0, 0, 0, 1],
         "watertight": "",
         "face_ids": [],
+        "cad_faces": [],
         "plot_svg": "",
         "estimate": "",
         "busy": False,
@@ -191,6 +192,7 @@ class Controller:
         self._picked = np.empty((0, 3))
         self._loaded: tuple[Any, ...] = ()
         self._tessellation: tuple[tuple[Any, ...], api.TriSurface] | None = None
+        self._face_ids: tuple[str, list[int]] | None = None
         self.upload_dir = Path(tempfile.mkdtemp(prefix="voxelmesh-"))
         self.projects = project.projects_dir()
         state["projects_dir"] = str(self.projects)
@@ -359,6 +361,7 @@ class Controller:
 
     def load(self) -> None:
         """Load and check the geometry of the current input settings."""
+        self._update_cad_faces()
         job = job_from_state(self.state)
         try:
             geometry = api.load_geometry(job, check=False)
@@ -484,6 +487,29 @@ class Controller:
         """Put a freshly enabled cut through the middle of the model."""
         if self.state["slice_enabled"] and self.state["slice_point"].strip() in ("0, 0, 0", ""):
             self._move_slice(self._slice_normal(), 0.5)
+
+    def _update_cad_faces(self) -> None:
+        """List the faces of a CAD file that is meshed as a 2D face, and choose one if needed.
+
+        The list stays empty, and the face field hidden, when the choice is automatic: a mesh
+        file, a 3D model, a plane cut or a file with a single face.
+        """
+        path = str(self.state["file_path"]).strip()
+        flat = self.state["source"] == "file" and self.state["model_dim"] == 2
+        ids: list[int] = []
+        if flat and Path(path).suffix.lower() in api.CAD_SUFFIXES and Path(path).is_file():
+            if self._face_ids is None or self._face_ids[0] != path:
+                self._face_ids = (path, api.cad_face_ids(path))
+            ids = self._face_ids[1]
+        many = len(ids) > 1
+        self.state["cad_faces"] = (
+            [{"title": f"Face {i}", "value": str(i)} for i in ids] if many else []
+        )
+        if many:
+            if str(self.state["cad_face"]) not in (str(i) for i in ids):
+                self.state["cad_face"] = str(ids[0])
+        elif ids:  # a single face: nothing to choose
+            self.state["cad_face"] = ""
 
     def check_watertight(self) -> None:
         """Check that a 3D model is closed and consistently oriented.
@@ -838,6 +864,7 @@ class Controller:
             "model_extent",
             "watertight",
             "face_ids",
+            "cad_faces",
             "plot_svg",
             "estimate",
             "stats",

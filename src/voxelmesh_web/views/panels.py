@@ -225,7 +225,15 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                     _field("slice_point", "Point on the plane (mm)", v_if="slice_axis === 'custom'")
             with html.Div(v_if="model_dim === 2"):
                 _heading("Face")
-                _field("cad_face", "Face number", "Only needed if the file has several faces")
+                v3.VSelect(
+                    v_model=("cad_face",),
+                    label="CAD face",
+                    items=("cad_faces",),
+                    v_if="cad_faces.length > 1",
+                    hint="The file has several faces; the mesh is made from this one",
+                    persistent_hint=True,
+                    **_DENSE,
+                )
     with html.Div(v_if="source === 'implicit'"):
         _formula_inputs()
 

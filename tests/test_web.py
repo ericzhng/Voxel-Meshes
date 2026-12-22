@@ -984,3 +984,38 @@ def test_plane_cut_previews_the_plane_against_the_body(tmp_path: Path) -> None:
     session.redraw()
     actors = session.scene.plotter.renderer.actors
     assert not actors["slice_plane"].visibility
+
+
+def _step_faces(path: Path, rectangles: list[tuple[float, float, float, float]]) -> None:
+    gmsh = pytest.importorskip("gmsh")
+    gmsh.initialize(readConfigFiles=False, interruptible=False)
+    try:
+        gmsh.option.setString("Geometry.OCCTargetUnit", "MM")  # write millimetres
+        gmsh.model.add("faces")
+        for x, y, w, h in rectangles:
+            gmsh.model.occ.addRectangle(x, y, 0, w, h)
+        gmsh.model.occ.synchronize()
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+
+
+def test_face_choice_is_offered_only_for_a_file_with_several_faces(tmp_path: Path) -> None:
+    two, one = tmp_path / "two.step", tmp_path / "one.step"
+    _step_faces(two, [(0, 0, 10, 10), (50, 0, 20, 20)])
+    _step_faces(one, [(0, 0, 10, 10)])
+    session = Controller({}, Scene())
+    session.state.update(source="file", file_path=str(two), dimension=2, model_dim=2)
+    session.load()
+    assert [f["value"] for f in session.state["cad_faces"]] == ["1", "2"]
+    assert session.state["cad_face"] == "1"  # the first face is chosen, not an error
+    low, high = session.geometry.vertices.min(axis=0), session.geometry.vertices.max(axis=0)
+    np.testing.assert_allclose([low[0], high[0]], [0, 0.01], atol=1e-9)
+    session.state["cad_face"] = "2"
+    session.load()
+    low, high = session.geometry.vertices.min(axis=0), session.geometry.vertices.max(axis=0)
+    np.testing.assert_allclose([low[0], high[0]], [0.05, 0.07], atol=1e-9)
+    session.state.update(file_path=str(one), cad_face="2")
+    session.load()
+    assert session.state["cad_faces"] == []
+    assert session.state["cad_face"] == ""
