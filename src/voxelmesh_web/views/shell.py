@@ -569,7 +569,8 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         )
         _tool(
             "mdi-vector-polyline",
-            "Show the CAD outline over the mesh",
+            "Show the CAD edges of the model over the mesh",
+            disabled=("!stats.length",),
             click="show_overlay = !show_overlay",
             color=("show_overlay ? 'primary' : undefined",),
         )

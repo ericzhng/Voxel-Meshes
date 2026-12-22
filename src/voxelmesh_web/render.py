@@ -117,6 +117,17 @@ def geometry_data(geometry: api.Geometry) -> pv.PolyData:
     return data
 
 
+def feature_lines(data: pv.PolyData) -> pv.PolyData:
+    """Boundary, sharp (over ParaView's 30 degrees) and non-manifold edges of triangles."""
+    return data.extract_feature_edges(
+        feature_angle=_FEATURE_ANGLE,
+        boundary_edges=True,
+        non_manifold_edges=True,
+        feature_edges=True,
+        manifold_edges=False,
+    )
+
+
 def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) -> pv.PolyData:
     """Visible quads of the kept cells with ``fraction`` and ``pinch`` cell arrays.
 
@@ -350,8 +361,12 @@ class Scene:
                 every mode shows the outline of the region.
         """
         if overlay:
+            # The CAD edges only; a flat region already is its outline.
             data = geometry_data(geometry)
-            self._put("outline", data, style="wireframe", color="gray", opacity=0.4)
+            if isinstance(geometry, api.TriSurface):
+                data = feature_lines(data)
+            if data.n_cells:  # a smooth closed body has no CAD edges
+                self._put("outline", data, color="gray", line_width=2, opacity=0.6, lighting=False)
             return
         if surface is None:
             self._put(
@@ -380,13 +395,7 @@ class Scene:
         elif mode == "edges":
             self._put(name, data, color=_SURFACE_COLOR, show_edges=True, edge_color=_EDGE_COLOR)
         elif mode == "feature":
-            lines = data.extract_feature_edges(
-                feature_angle=_FEATURE_ANGLE,
-                boundary_edges=True,
-                non_manifold_edges=True,
-                feature_edges=True,
-                manifold_edges=False,
-            )
+            lines = feature_lines(data)
             if lines.n_cells:  # a smooth closed body has none
                 self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
         else:
@@ -485,13 +494,7 @@ class Scene:
         elif mode == "volume":
             self._put(name, data, opacity=_VOLUME_OPACITY, **scalar, **light)
         elif mode == "feature":
-            lines = data.extract_feature_edges(
-                feature_angle=_FEATURE_ANGLE,
-                boundary_edges=True,
-                non_manifold_edges=True,
-                feature_edges=True,
-                manifold_edges=False,
-            )
+            lines = feature_lines(data)
             if lines.n_cells:
                 self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
         else:
@@ -641,6 +644,7 @@ __all__ = [
     "CameraState",
     "Scene",
     "camera_path",
+    "feature_lines",
     "format_length",
     "geometry_data",
     "nice_step",

@@ -855,3 +855,18 @@ def test_fit_frames_keep_the_direction_and_zoom_out(tmp_path: Path) -> None:
     np.testing.assert_allclose(dir0, dir1, atol=1e-9)
     assert np.linalg.norm(end.position - end.focal) > np.linalg.norm(zoomed.position - zoomed.focal)
     assert len(session.fit_frames(steps=8)) == 1  # already fitted
+
+
+def test_overlay_draws_only_the_cad_edges_over_the_mesh(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.scene = Scene()
+    session.apply()
+    session.state["show_overlay"] = True
+    session.redraw()
+    actors: Any = session.scene.plotter.renderer.actors
+    outline = actors["outline"].mapper.dataset
+    # A box has 12 CAD edges, each one line; not the 12 triangles per face of the tessellation.
+    assert outline.n_cells == 12
+    session.state["show_overlay"] = False
+    session.redraw()
+    assert not actors["outline"].visibility
