@@ -652,11 +652,18 @@ class Scene:
         return self._parallel
 
     def look_at(self, frame: api.Frame | None) -> None:
-        """Reset the camera; 2D meshes are seen along their normal."""
+        """Reset the camera; 2D meshes are seen along their normal.
+
+        The screen keeps the global axes (z up, or y up when looking along z), so turning the
+        frame turns the grid against the model, as the angle of ``e1`` says, instead of the
+        model turning the opposite way.
+        """
         if frame is not None and frame.dimension == 2:
             self.camera.parallel_projection = True
             self._parallel = True
-            self.plotter.view_vector(frame.axes[2], viewup=frame.axes[1])
+            normal = frame.axes[2]
+            up = np.array([0.0, 0.0, 1.0] if abs(normal[2]) < 0.9 else [0.0, 1.0, 0.0])
+            self.plotter.view_vector(normal, viewup=up - (up @ normal) * normal)
         else:
             if self._parallel:
                 self.camera.parallel_projection = False

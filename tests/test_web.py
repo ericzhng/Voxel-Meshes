@@ -1042,3 +1042,18 @@ def test_circle_has_no_direction_to_align_with() -> None:
     geometry = api.load_geometry(job_from_state(state))
     with pytest.raises(ValueError, match="align"):
         picking.aligned_axes(geometry)
+
+
+def test_2d_view_turns_the_frame_counter_clockwise_on_screen() -> None:
+    session = Controller({})
+    session.state.update(source="implicit", dimension=2, formula_shape="ellipse", fp_rot="30")
+    session.scene = Scene()
+    session.load()
+    session.align_frame()
+    session.view("top")
+    cam = session.scene.camera_state()
+    back = (cam.position - cam.focal) / np.linalg.norm(cam.position - cam.focal)
+    right = np.cross(cam.up, back)
+    e1 = np.array([float(v) for v in session.state["direction"].split(",")])
+    angle = np.degrees(np.arctan2(e1 @ cam.up, e1 @ right))
+    assert angle == pytest.approx(30.0, abs=1.0)
