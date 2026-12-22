@@ -175,7 +175,8 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
             _field(
                 "chord_tolerance",
                 "CAD chord tolerance (mm)",
-                "Empty = automatic",
+                "Smaller = finer curves (try 0.01 to 0.5). Empty = automatic. "
+                "Only curved CAD faces change.",
                 v_if="/\\.(step|stp|iges|igs|brep)$/i.test(file_path)",
             )
         with html.Div(v_if="file_path && model_info"):
