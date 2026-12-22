@@ -69,6 +69,7 @@ _DISPLAY_KEYS = (
     "clip_axis",
     "clip_position",
     "show_overlay",
+    "slice_preview",
     "geom_mode",
     "mesh_mode",
     "show_pinch",

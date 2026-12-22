@@ -584,6 +584,13 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             click="show_overlay = !show_overlay",
             color=("show_overlay ? 'primary' : undefined",),
         )
+        _tool(
+            "mdi-layers-outline",
+            "Show the cut plane and a ghost of the body",
+            v_if="slice_enabled && !stats.length",
+            click="slice_preview = !slice_preview",
+            color=("slice_preview ? 'primary' : undefined",),
+        )
         v3.VDivider(vertical=True, classes="mx-1", v_if="dimension == 3")
         _tool(
             "mdi-content-cut",

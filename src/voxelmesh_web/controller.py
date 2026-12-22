@@ -69,6 +69,7 @@ VIEW_KEYS = (
     "clip_axis",
     "clip_position",
     "show_overlay",
+    "slice_preview",
     "geom_mode",
     "mesh_mode",
     "show_pinch",
@@ -142,6 +143,7 @@ def view_state() -> dict[str, Any]:
         "clip_axis": 0,
         "clip_position": 0.5,
         "show_overlay": False,
+        "slice_preview": True,
         "geom_mode": "surface",
         "mesh_mode": "edges",
         "show_pinch": True,
@@ -241,7 +243,7 @@ class Controller:
                     self.scene.show_frame(frame, grid, job.grid.breakpoints)
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
-        if self._slice_preview():
+        if self._slice_preview() and self.state["slice_preview"]:
             self._draw_slice_preview()
         if mesh is not None and self.result is not None:
             clip = None
@@ -285,7 +287,7 @@ class Controller:
         return None if self.state["slice_enabled"] else self._body()
 
     def _slice_preview(self) -> bool:
-        """Whether the cut plane is drawn in 3D with a ghost of the body."""
+        """Whether a plane cut is being set up: the view is 3D and shows the plane if asked."""
         return bool(
             self.state["slice_enabled"] and self.state["source"] == "file" and self.result is None
         )

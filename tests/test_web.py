@@ -967,6 +967,17 @@ def test_plane_cut_previews_the_plane_against_the_body(tmp_path: Path) -> None:
     np.testing.assert_allclose(session.scene.camera.direction, [0, 0, -1], atol=1e-9)
     session.view("front")
     np.testing.assert_allclose(session.scene.camera.direction, [0, 1, 0], atol=1e-9)
+    # The toggle hides the plane and the ghost, and leaves the section and the 3D camera.
+    session.state["slice_preview"] = False
+    session.redraw()
+    actors = session.scene.plotter.renderer.actors
+    assert not actors["slice_plane"].visibility
+    assert not actors["slice_body"].visibility
+    assert actors["geom"].visibility
+    assert not session.scene.parallel
+    session.state["slice_preview"] = True
+    session.redraw()
+    assert session.scene.plotter.renderer.actors["slice_plane"].visibility
     # Once a mesh exists the preview goes away.
     session.state.update(h="10")
     session.apply()
