@@ -9,6 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import ast
+import math
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
@@ -43,6 +44,7 @@ def default_state() -> dict[str, Any]:
         "set_units": "mm",
         "fc_x": "0",
         "fc_y": "0",
+        "fp_rot": "0",
         "fp_r": "100",
         "fp_ri": "50",
         "fp_a": "200",
@@ -99,6 +101,7 @@ FORMULA_KEYS = (
     "formula_shape",
     "fc_x",
     "fc_y",
+    "fp_rot",
     "fp_r",
     "fp_ri",
     "fp_a",
@@ -151,7 +154,15 @@ def formula_region(state: Mapping[str, Any]) -> tuple[str, list[float]]:
         return str(state["implicit_f"]), window
     (cx,) = parse_numbers(state["fc_x"], 1, "centre x")
     (cy,) = parse_numbers(state["fc_y"], 1, "centre y")
-    x, y = f"(x - {cx:.9g})", f"(y - {cy:.9g})"
+    (rot,) = parse_numbers(state["fp_rot"], 1, "rotation")
+    dx, dy = f"(x - {cx:.9g})", f"(y - {cy:.9g})"
+    if rot % 360.0 == 0.0:
+        x, y = dx, dy
+    else:
+        # Coordinates in the frame of the shape, turned by ``rot`` degrees about its centre.
+        c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+        x = f"({c:.12g}*{dx} + {s:.12g}*{dy})"
+        y = f"({-s:.12g}*{dx} + {c:.12g}*{dy})"
     pos = {
         k: _positive(state, f"fp_{k}", label) for k, label in _LABELS.items() if shape in _USES[k]
     }
@@ -190,12 +201,9 @@ def formula_region(state: Mapping[str, Any]) -> tuple[str, list[float]]:
         case _:
             raise ValueError(f"unknown shape {shape!r}")
     margin = 0.1 * max(half)
-    return f, [
-        cx - half[0] - margin,
-        cx + half[0] + margin,
-        cy - half[1] - margin,
-        cy + half[1] + margin,
-    ]
+    c, s = abs(math.cos(math.radians(rot))), abs(math.sin(math.radians(rot)))
+    hx, hy = half[0] * c + half[1] * s, half[0] * s + half[1] * c
+    return f, [cx - hx - margin, cx + hx + margin, cy - hy - margin, cy + hy + margin]
 
 
 _LABELS = {

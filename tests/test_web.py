@@ -1023,3 +1023,22 @@ def test_face_choice_is_offered_for_every_cad_file(tmp_path: Path) -> None:
     session.state["file_path"] = "model.stl"
     session._update_cad_faces()
     assert session.state["cad_faces"] == []
+
+
+def test_rotated_ellipse_keeps_its_area_and_aligns_with_its_major_axis() -> None:
+    state = default_state()
+    state.update(source="implicit", dimension=2, formula_shape="ellipse", fp_rot="30")
+    geometry = api.load_geometry(job_from_state(state))
+    assert isinstance(geometry, api.PolyRegion)
+    assert geometry.area() == pytest.approx(np.pi * 0.2 * 0.1, rel=2e-3)
+    _, direction = picking.aligned_axes(geometry)
+    expected = np.array([np.cos(np.radians(30)), np.sin(np.radians(30)), 0.0])
+    assert direction == pytest.approx(expected, abs=1e-2)
+
+
+def test_circle_has_no_direction_to_align_with() -> None:
+    state = default_state()
+    state.update(source="implicit", dimension=2, formula_shape="circle")
+    geometry = api.load_geometry(job_from_state(state))
+    with pytest.raises(ValueError, match="align"):
+        picking.aligned_axes(geometry)

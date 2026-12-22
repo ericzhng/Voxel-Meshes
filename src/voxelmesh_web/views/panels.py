@@ -271,6 +271,12 @@ def _formula_inputs() -> None:
         with html.Div(v_if="formula_shape === 'slot'"):
             _pair(("fp_l", "Length, along x (mm)"), ("fp_w", "Width (mm)"))
         _pair(("fc_x", "Centre x (mm)"), ("fc_y", "Centre y (mm)"))
+        _field(
+            "fp_rot",
+            "Rotation (deg, counter-clockwise)",
+            "Turns the shape itself about its centre",
+            v_if="!['circle', 'ring'].includes(formula_shape)",
+        )
         _formula_math("Shape formula: cells where f \u2264 0 are inside")
     with html.Div(v_if="formula_shape === 'custom'"):
         _field("implicit_f", "f(x, y)", "Cells where f <= 0 are kept")

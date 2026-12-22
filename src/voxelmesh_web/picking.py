@@ -294,6 +294,28 @@ def _directions(vectors: NDArray[np.float64]) -> list[tuple[NDArray[np.float64],
     return out
 
 
+def _principal_direction(
+    ends: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Major axis of an outline given by segment ends ``(S, 2, 3)``, e.g. of an ellipse.
+
+    The segments are weighted by length, so uneven vertex spacing does not bias the axis. The
+    sign is fixed so that the largest component is positive.
+
+    Raises:
+        ValueError: If the cloud has no preferred direction, e.g. a circle.
+    """
+    mid = ends.mean(axis=1)
+    weight = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)
+    centred = mid - (mid * weight[:, None]).sum(axis=0) / weight.sum()
+    values, vectors = np.linalg.eigh((centred * weight[:, None]).T @ centred)
+    if values[-1] - values[-2] <= 1e-3 * values[-1]:
+        raise ValueError("the outline has no straight edges or major axis to align with")
+    axis = vectors[:, -1]
+    axis = axis * (-1.0 if axis[np.argmax(np.abs(axis))] < 0 else 1.0)
+    return np.asarray(axis / np.linalg.norm(axis), dtype=np.float64)
+
+
 def aligned_axes(
     geometry: api.Geometry,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -314,10 +336,10 @@ def aligned_axes(
     if isinstance(geometry, api.PolyRegion):
         ends = geometry.vertices[geometry.segments]
         edges = _directions(ends[:, 1] - ends[:, 0])
-        if not edges:
-            raise ValueError("the outline has no straight edges to align with")
         normal = np.asarray(geometry.normal, dtype=np.float64)
-        return normal, edges[0][0]
+        if edges:
+            return normal, edges[0][0]
+        return normal, _principal_direction(ends)
     faces = _directions(geometry.area_vectors())
     if not faces:
         raise ValueError("the model has no flat faces to align with")
