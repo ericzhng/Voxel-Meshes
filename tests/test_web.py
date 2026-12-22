@@ -870,3 +870,19 @@ def test_overlay_draws_only_the_cad_edges_over_the_mesh(tmp_path: Path) -> None:
     session.state["show_overlay"] = False
     session.redraw()
     assert not actors["outline"].visibility
+
+
+def test_overlay_of_a_smooth_body_falls_back_to_a_faint_wireframe(tmp_path: Path) -> None:
+    path = tmp_path / "ball.stl"
+    write_stl(shapes.sphere(0.02), path)
+    session = Controller({}, Scene())
+    session.state.update(file_path=str(path), n="", h="5")
+    session.load()
+    session.apply()
+    session.state["show_overlay"] = True
+    session.redraw()
+    assert session.scene is not None
+    actors: Any = session.scene.plotter.renderer.actors
+    assert actors["outline_net"].visibility
+    assert actors["outline_net"].mapper.dataset.n_cells > 100
+    assert "outline" not in actors or not actors["outline"].visibility

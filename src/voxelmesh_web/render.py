@@ -363,10 +363,11 @@ class Scene:
         if overlay:
             # The CAD edges only; a flat region already is its outline.
             data = geometry_data(geometry)
-            if isinstance(geometry, api.TriSurface):
-                data = feature_lines(data)
-            if data.n_cells:  # a smooth closed body has no CAD edges
-                self._put("outline", data, color="gray", line_width=2, opacity=0.6, lighting=False)
+            edges = feature_lines(data) if isinstance(geometry, api.TriSurface) else data
+            if edges.n_cells:
+                self._put("outline", edges, color="gray", line_width=2, opacity=0.6, lighting=False)
+            else:  # a smooth closed body such as a sphere has none: show its triangles faintly
+                self._put("outline_net", data, style="wireframe", color="gray", opacity=0.3)
             return
         if surface is None:
             self._put(
