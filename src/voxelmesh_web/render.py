@@ -550,6 +550,11 @@ class Scene:
         self.plotter.reset_camera_clipping_range()
         self.camera_moved = True
 
+    def fit(self) -> None:
+        """Frame everything that is shown, keeping the view direction."""
+        self.plotter.reset_camera()
+        self.camera_moved = True
+
     def look_along(self, view: str, axes: NDArray[np.float64]) -> None:
         """Show one of the standard views of a frame.
 

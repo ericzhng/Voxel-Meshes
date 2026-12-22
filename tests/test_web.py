@@ -482,6 +482,10 @@ def test_grid_is_drawn_and_can_be_hidden(tmp_path: Path) -> None:
     session = Controller({}, Scene())
     session.state.update(file_path=str(path), n="", h="10")
     session.load()
+    assert session.state["show_grid"] is False  # off until asked for
+    assert session.state["grid_step"] == ""
+    session.state["show_grid"] = True
+    session.redraw()
     assert session.state["grid_step"] == "Grid 5 mm"  # a 40 mm box
     session.state["show_grid"] = False
     session.redraw()
@@ -492,7 +496,7 @@ def test_guides_have_tick_labels_and_bbox(tmp_path: Path) -> None:
     path = tmp_path / "box.stl"
     write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)  # written in mm, read as mm
     session = Controller({}, Scene())
-    session.state.update(file_path=str(path), n="", h="10")
+    session.state.update(file_path=str(path), n="", h="10", show_grid=True)
     session.load()
     assert session.state["grid_step"] == "Grid 5 mm"
     labels = {(t["a"], t["t"]) for t in session.state["grid_ticks"]}
@@ -830,3 +834,24 @@ def test_view_frames_half_turn_and_no_change(tmp_path: Path) -> None:
     assert len(session.view_frames("back", steps=6)) == 6
     session.view("back")
     assert len(session.view_frames("back", steps=6)) == 1
+
+
+def test_fit_frames_keep_the_direction_and_zoom_out(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.scene = Scene()
+    session.load()
+    session.view("right")
+    start = session.scene.camera_state()
+    # Move the camera closer, as zooming does.
+    session.scene.apply_camera(
+        start._replace(position=start.focal + 0.2 * (start.position - start.focal))
+    )
+    zoomed = session.scene.camera_state()
+    poses = session.fit_frames(steps=8)
+    assert len(poses) == 8
+    end = session.scene.camera_state()
+    dir0 = (zoomed.position - zoomed.focal) / np.linalg.norm(zoomed.position - zoomed.focal)
+    dir1 = (end.position - end.focal) / np.linalg.norm(end.position - end.focal)
+    np.testing.assert_allclose(dir0, dir1, atol=1e-9)
+    assert np.linalg.norm(end.position - end.focal) > np.linalg.norm(zoomed.position - zoomed.focal)
+    assert len(session.fit_frames(steps=8)) == 1  # already fitted

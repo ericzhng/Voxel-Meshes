@@ -16,7 +16,7 @@ from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
 from voxelmesh_web.state import FORMULA_SHAPES
-from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
+from voxelmesh_web.views.shell import ACCEPT, CAMERA, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
 
 _DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
 _AXES = ("e1", "e2", "e3")
@@ -254,7 +254,7 @@ def _formula_inputs() -> None:
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note("The voxel axes: e₁ follows the direction, e₃ the normal.")
-    _button("Align to model", actions["align"], primary=True)
+    _button("Align to model", (actions["align"], f"[{CAMERA}]"), primary=True)
     _note("Turns the frame and grid to follow the flat faces or straight edges.")
     with html.Div(v_if="dimension == 3"):
         _heading("Preset planes")

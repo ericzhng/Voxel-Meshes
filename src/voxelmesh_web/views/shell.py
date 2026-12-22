@@ -534,7 +534,7 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
             v_if="dimension == 3",
-            click="trame.refs.view.resetCamera()",
+            click=(actions["fit"], f"[{CAMERA}]"),
         )
         v3.VDivider(vertical=True, classes="mx-1", v_if="dimension == 3")
         for name, tip in _VIEWS:

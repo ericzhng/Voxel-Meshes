@@ -10,6 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from trame.app import get_server
@@ -235,13 +236,13 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             refresh()
             await asyncio.sleep(_FRAME_SECONDS)
 
-    def animate_view(name: str, camera: dict[str, Any] | None = None) -> None:
-        """Turn the camera to a standard view, from where the browser view is now."""
+    def animate(make_poses: Callable[[], list[CameraState]]) -> None:
+        """Play the camera poses of ``make_poses``, replacing a running animation."""
         while animation:
             animation.pop().cancel()
         state.error = ""
         try:
-            poses = session.view_frames(name, camera)
+            poses = make_poses()
         except (OSError, ValueError) as exc:
             state.error = str(exc)
             return
@@ -249,6 +250,25 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             animation.append(asynchronous.create_task(play(poses)))
         else:
             refresh()
+
+    def animate_view(name: str, camera: dict[str, Any] | None = None) -> None:
+        """Turn the camera to a standard view, from where the browser view is now."""
+        animate(lambda: session.view_frames(name, camera))
+
+    def animate_fit(camera: dict[str, Any] | None = None) -> None:
+        """Move the camera to see the whole model, keeping the direction."""
+        animate(lambda: session.fit_frames(camera))
+
+    def align(camera: dict[str, Any] | None = None) -> None:
+        """Align the frame with the model, then turn to the iso view."""
+        state.error = ""
+        try:
+            session.align_frame()
+        except (OSError, ValueError) as exc:
+            _log.warning("%s", exc)
+            state.error = str(exc)
+            return
+        animate_view("iso", camera)
 
     actions = {
         "preset": guarded(session.preset),
@@ -272,7 +292,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "save": guarded(session.save),
         "open_project": guarded(lambda: session.open_project(state.project_path)),
         "view": animate_view,
-        "align": guarded(session.align_frame),
+        "align": align,
+        "fit": animate_fit,
         "projection": guarded(session.toggle_projection),
     }
 

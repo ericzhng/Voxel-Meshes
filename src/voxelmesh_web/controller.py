@@ -141,10 +141,10 @@ def view_state() -> dict[str, Any]:
         "clip_axis": 0,
         "clip_position": 0.5,
         "show_overlay": False,
-        "geom_mode": "wire",
+        "geom_mode": "surface",
         "mesh_mode": "edges",
         "show_pinch": True,
-        "show_grid": True,
+        "show_grid": False,
         "show_bbox": False,
         "grid_step": "",
         "bbox_size": "",
@@ -406,6 +406,26 @@ class Controller:
         self._point_camera(name)
         self._refresh()
 
+    def fit_frames(
+        self, camera: Mapping[str, Any] | None = None, steps: int = 18
+    ) -> list[CameraState]:
+        """Camera poses that move to see the whole model, keeping the view direction.
+
+        Args:
+            camera: The camera of the browser view, if the user has moved it.
+            steps: Number of poses.
+
+        Returns:
+            The poses, the last being the fitted view.
+        """
+        if self.scene is None:
+            return []
+        if camera is not None:
+            self.scene.set_camera(camera)
+        start = self.scene.camera_state()
+        self.scene.fit()
+        return camera_path(start, self.scene.camera_state(), steps)
+
     def view_frames(
         self, name: str, camera: Mapping[str, Any] | None = None, steps: int = 18
     ) -> list[CameraState]:
@@ -430,7 +450,10 @@ class Controller:
         return camera_path(start, self.scene.camera_state(), steps)
 
     def align_frame(self) -> None:
-        """Turn the coordinate frame, and with it the grid, to follow the model."""
+        """Turn the coordinate frame, and with it the grid, to follow the model.
+
+        The camera is left alone; the caller shows the standard view it wants.
+        """
         if self.geometry is None:
             raise ValueError("load a model first")
         normal, direction = picking.aligned_axes(self.geometry)
@@ -441,7 +464,6 @@ class Controller:
         self.state["stats"] = []
         self.preview_grid()
         self.redraw()
-        self.view("iso")
         self.state["message"] = "Coordinate frame aligned with the model"
 
     # -- frame and grid --------------------------------------------------------------------
