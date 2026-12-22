@@ -785,3 +785,48 @@ def test_geometry_display_modes_of_a_2d_model_file(tmp_path: Path) -> None:
         shown = [k for k, v in actors.items() if k.startswith("geom_") and v.visibility]
         assert shown == [f"geom_{mode}"]
         assert actors[shown[0]].mapper.dataset.n_cells >= cells
+
+
+def test_view_frames_turn_smoothly_to_the_standard_view(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.scene = Scene()
+    session.load()
+    session.view("iso")
+    start = session.scene.camera_state()
+    poses = session.view_frames("top", steps=10)
+    assert len(poses) == 10
+    end = session.scene.camera_state()
+    np.testing.assert_allclose(poses[-1].position, end.position)
+    np.testing.assert_allclose(
+        end.position - end.focal, [0, 0, np.linalg.norm(end.position - end.focal)], atol=1e-9
+    )
+    # A steady turn: the eye stays on one sphere only if the distance is constant, so check the
+    # angle to the start grows monotonically instead.
+    first = start.position - start.focal
+    angles = [
+        np.arccos(
+            np.clip(
+                (p.position - p.focal)
+                @ first
+                / np.linalg.norm(p.position - p.focal)
+                / np.linalg.norm(first),
+                -1,
+                1,
+            )
+        )
+        for p in poses
+    ]
+    assert np.all(np.diff(angles) >= -1e-12)
+    for p in poses:
+        assert abs(np.linalg.norm(p.up) - 1) < 1e-9
+        assert abs(p.up @ (p.position - p.focal)) < 1e-9 * np.linalg.norm(p.position - p.focal)
+
+
+def test_view_frames_half_turn_and_no_change(tmp_path: Path) -> None:
+    session = _session(tmp_path)
+    session.scene = Scene()
+    session.load()
+    session.view("front")
+    assert len(session.view_frames("back", steps=6)) == 6
+    session.view("back")
+    assert len(session.view_frames("back", steps=6)) == 1

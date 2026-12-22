@@ -11,7 +11,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 import copy
 import logging
 import tempfile
-from collections.abc import Callable, MutableMapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,9 @@ from voxelmesh import api
 from voxelmesh_web import picking, project
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import (
+    CameraState,
     Scene,
+    camera_path,
     format_length,
     nice_step,
     reference_grid,
@@ -378,6 +380,18 @@ class Controller:
         self.state["watertight"] = "watertight"
         self.state["message"] = "The model is watertight"
 
+    def _point_camera(self, name: str) -> None:
+        """Put the camera in a standard view without telling the browser."""
+        assert self.scene is not None
+        axes = np.eye(3)
+        if self.geometry is not None:
+            frame = api.make_frame(job_from_state(self.state).frame, self.geometry)
+            if frame.dimension == 2:
+                self.scene.look_at(frame)
+                return
+            axes = frame.axes
+        self.scene.look_along(name, axes)
+
     def view(self, name: str) -> None:
         """Show a standard view aligned with the coordinate frame.
 
@@ -389,16 +403,31 @@ class Controller:
         """
         if self.scene is None:
             return
-        axes = np.eye(3)
-        if self.geometry is not None:
-            frame = api.make_frame(job_from_state(self.state).frame, self.geometry)
-            if frame.dimension == 2:
-                self.scene.look_at(frame)
-                self._refresh()
-                return
-            axes = frame.axes
-        self.scene.look_along(name, axes)
+        self._point_camera(name)
         self._refresh()
+
+    def view_frames(
+        self, name: str, camera: Mapping[str, Any] | None = None, steps: int = 18
+    ) -> list[CameraState]:
+        """Camera poses that turn the view to a standard view, for an animation.
+
+        The scene is left in the final view; the poses are not sent to the browser.
+
+        Args:
+            name: As for :meth:`view`.
+            camera: The camera of the browser view, if the user has moved it.
+            steps: Number of poses.
+
+        Returns:
+            The poses, the last being the standard view.
+        """
+        if self.scene is None:
+            return []
+        if camera is not None:
+            self.scene.set_camera(camera)
+        start = self.scene.camera_state()
+        self._point_camera(name)
+        return camera_path(start, self.scene.camera_state(), steps)
 
     def align_frame(self) -> None:
         """Turn the coordinate frame, and with it the grid, to follow the model."""

@@ -10,11 +10,12 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 import math
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pyvista as pv
 from numpy.typing import NDArray
+from scipy.spatial.transform import Rotation, Slerp
 
 from voxelmesh import api
 from voxelmesh_web import picking
@@ -208,6 +209,78 @@ def set_data(
     if size == 2:
         return pv.PolyData(points, lines=cells)
     return pv.PolyData(points, faces=cells)
+
+
+class CameraState(NamedTuple):
+    """Pose of the camera in global coordinates.
+
+    Attributes:
+        position: Eye ``(3,)``.
+        focal: Point looked at ``(3,)``.
+        up: View-up vector ``(3,)``.
+        scale: Half the visible height in orthographic view.
+    """
+
+    position: NDArray[np.float64]
+    focal: NDArray[np.float64]
+    up: NDArray[np.float64]
+    scale: float
+
+
+def _basis(state: CameraState) -> NDArray[np.float64]:
+    """Orthonormal camera axes (right, up, towards the eye) as columns."""
+    back = state.position - state.focal
+    back = back / np.linalg.norm(back)
+    right = np.cross(state.up, back)
+    right = right / np.linalg.norm(right)
+    return np.column_stack([right, np.cross(back, right), back])
+
+
+def camera_path(start: CameraState, end: CameraState, steps: int) -> list[CameraState]:
+    """Poses that turn the camera from ``start`` to ``end`` about the point it looks at.
+
+    The view direction follows the shortest rotation (also for a half turn), the point looked at
+    moves in a straight line, and the distance and zoom change smoothly. Time is eased so the
+    motion starts and stops gently.
+
+    Args:
+        start: Pose to leave.
+        end: Pose to reach.
+        steps: Number of poses to return, the last being ``end``.
+
+    Returns:
+        ``steps`` poses; just ``[end]`` if nothing changes.
+    """
+    turn = _basis(start).T @ _basis(end)
+    moved = (
+        np.linalg.norm(start.focal - end.focal) > 1e-12
+        or abs(math.acos(max(-1.0, min(1.0, (np.trace(turn) - 1) / 2)))) > 1e-9
+        or abs(start.scale - end.scale) > 1e-12
+        or abs(
+            np.linalg.norm(start.position - start.focal) - np.linalg.norm(end.position - end.focal)
+        )
+        > 1e-12
+    )
+    if steps < 2 or not moved:
+        return [end]
+    slerp = Slerp([0.0, 1.0], Rotation.from_matrix(np.stack([_basis(start), _basis(end)])))
+    d0 = float(np.linalg.norm(start.position - start.focal))
+    d1 = float(np.linalg.norm(end.position - end.focal))
+    poses = []
+    for k in range(1, steps + 1):
+        s = k / steps
+        t = s * s * (3 - 2 * s)  # smoothstep
+        axes = slerp(t).as_matrix()
+        focal = start.focal + t * (end.focal - start.focal)
+        distance = d0 * (d1 / d0) ** t
+        scale = (
+            start.scale * (end.scale / start.scale) ** t
+            if start.scale > 0 < end.scale
+            else end.scale
+        )
+        poses.append(CameraState(focal + axes[:, 2] * distance, focal, axes[:, 1], scale))
+    poses[-1] = end
+    return poses
 
 
 class Scene:
@@ -456,6 +529,27 @@ class Scene:
         if len(points):
             self._put("picked", pv.PolyData(points), color="red", point_size=12, lighting=False)
 
+    def camera_state(self) -> CameraState:
+        """The current pose of the camera."""
+        camera = self.camera
+        return CameraState(
+            np.array(camera.position, dtype=np.float64),
+            np.array(camera.focal_point, dtype=np.float64),
+            np.array(camera.up, dtype=np.float64),
+            float(camera.parallel_scale),
+        )
+
+    def apply_camera(self, state: CameraState) -> None:
+        """Move the camera to a pose, keeping its projection."""
+        camera = self.camera
+        camera.position = state.position
+        camera.focal_point = state.focal
+        camera.up = state.up
+        if self._parallel:
+            camera.parallel_scale = state.scale
+        self.plotter.reset_camera_clipping_range()
+        self.camera_moved = True
+
     def look_along(self, view: str, axes: NDArray[np.float64]) -> None:
         """Show one of the standard views of a frame.
 
@@ -539,7 +633,9 @@ def set_color(number: int) -> str:
 __all__ = [
     "GEOMETRY_MODES",
     "MESH_MODES",
+    "CameraState",
     "Scene",
+    "camera_path",
     "format_length",
     "geometry_data",
     "nice_step",

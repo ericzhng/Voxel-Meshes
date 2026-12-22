@@ -18,12 +18,13 @@ from trame.ui.vuetify3 import VAppLayout
 from trame.widgets import client, html
 from trame.widgets import vtk as vtk_widgets
 from trame.widgets import vuetify3 as v3
+from trame_server.utils import asynchronous
 
 from voxelmesh import api
 from voxelmesh_web import picking
 from voxelmesh_web.controller import GEOMETRY_KEYS, VIEW_KEYS, Controller
 from voxelmesh_web.mathml import to_mathml
-from voxelmesh_web.render import Scene
+from voxelmesh_web.render import CameraState, Scene
 from voxelmesh_web.state import (
     FORMULA_KEYS,
     WINDOW_KEYS,
@@ -61,6 +62,7 @@ _STYLE = """
 .vm-tree .v-list-item__spacer { width: 12px !important; }
 .vm-tree .v-list-item { min-height: 32px !important; }
 """
+_FRAME_SECONDS = 0.025  # pause between the poses of a view change (about 40 per second)
 _DISPLAY_KEYS = (
     "clip_enabled",
     "clip_axis",
@@ -225,6 +227,29 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
         return call
 
+    animation: list[asyncio.Task[None]] = []
+
+    async def play(poses: list[CameraState]) -> None:
+        for pose in poses:
+            scene.apply_camera(pose)
+            refresh()
+            await asyncio.sleep(_FRAME_SECONDS)
+
+    def animate_view(name: str, camera: dict[str, Any] | None = None) -> None:
+        """Turn the camera to a standard view, from where the browser view is now."""
+        while animation:
+            animation.pop().cancel()
+        state.error = ""
+        try:
+            poses = session.view_frames(name, camera)
+        except (OSError, ValueError) as exc:
+            state.error = str(exc)
+            return
+        if len(poses) > 1:
+            animation.append(asynchronous.create_task(play(poses)))
+        else:
+            refresh()
+
     actions = {
         "preset": guarded(session.preset),
         "add_segment": guarded(add_segment),
@@ -246,7 +271,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "rename": guarded(session.rename_set),
         "save": guarded(session.save),
         "open_project": guarded(lambda: session.open_project(state.project_path)),
-        "view": guarded(session.view),
+        "view": animate_view,
         "align": guarded(session.align_frame),
         "projection": guarded(session.toggle_projection),
     }

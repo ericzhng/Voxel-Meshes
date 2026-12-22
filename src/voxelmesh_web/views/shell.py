@@ -544,14 +544,14 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
                 variant="text",
                 icon=True,
                 v_if="dimension == 3",
-                click=(actions["view"], f"['{name}']"),
+                click=(actions["view"], f"['{name}', {CAMERA}]"),
             ):
                 html.Span(v_html=(f"view_icon_{name}", _view_icon(name)), style="display:flex")
         _tool(
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
             v_if="dimension == 2",
-            click=(actions["view"], "['top']"),
+            click=(actions["view"], f"['top', {CAMERA}]"),
         )
         v3.VDivider(vertical=True, classes="mx-1")
         _scale_menu()
