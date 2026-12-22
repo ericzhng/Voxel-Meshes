@@ -150,10 +150,6 @@ class GridSpec:
         n: Cells along the longest axis, used when ``h`` is not given.
         auto_snap: Add axis-perpendicular CAD faces and edges as breakpoints.
         breakpoints: Local coordinates (m) per axis name that nodes must coincide with.
-        reference: Global coordinate (m), keyed ``x``, ``y`` or ``z``, of a reference plane
-            perpendicular to that axis (a line in 2D) that the mesh starts from: it is always a
-            grid line, and the grid box grows to reach it if it lies outside the geometry. It
-            must be along a grid axis. Nothing is rotated.
         min_gap: Breakpoints closer than this (m) are merged; default ``0.1 h``.
         axes: Per-axis overrides keyed by ``e1``/``e2``/``e3``.
         refinement: Refinement zones.
@@ -165,7 +161,6 @@ class GridSpec:
     n: int | None = None
     auto_snap: bool = False
     breakpoints: dict[str, list[float]] = field(default_factory=dict)
-    reference: dict[str, float] = field(default_factory=dict)
     min_gap: float | None = None
     axes: dict[str, AxisSpec] = field(default_factory=dict)
     refinement: list[RefinementSpec] = field(default_factory=list)
@@ -255,11 +250,6 @@ class MeshJob:
         for name in (*g.axes, *g.breakpoints):
             if name not in AXIS_NAMES[:dim]:
                 raise ValueError(f"unknown grid axis {name!r}")
-        for name in g.reference:
-            if name not in ("x", "y", "z"):
-                raise ValueError(f"grid.reference: unknown axis {name!r}, use x, y or z")
-        if not all(math.isfinite(value) for value in g.reference.values()):
-            raise ValueError("grid.reference must be finite")
         v = self.voxelize
         if not 0.0 < v.threshold <= 1.0:
             raise ValueError("voxelize.threshold must be in (0, 1]")

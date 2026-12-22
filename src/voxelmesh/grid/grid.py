@@ -152,12 +152,8 @@ def build_grid(
     snapped: Sequence[Sequence[float]] | None = None,
     zones: Mapping[int, Sequence[Zone]] | None = None,
     cell_budget: int | None = None,
-    reference: Mapping[str, float] | None = None,
 ) -> RectilinearGrid:
     """Build the grid that exactly spans the geometry bounds.
-
-    A reference is a node line of its axis; the grid then spans the geometry and the reference
-    together.
 
     Args:
         low: Geometry minimum per axis in local coordinates (m).
@@ -166,7 +162,6 @@ def build_grid(
         snapped: Feature coordinates per axis, used when ``spec.auto_snap`` is set.
         zones: Refinement zones per axis index.
         cell_budget: Maximum total cell count.
-        reference: Local coordinate (m) per axis name (``e1``...) of a reference line or plane.
 
     Returns:
         The grid.
@@ -176,12 +171,6 @@ def build_grid(
     """
     dim = len(low)
     zones = zones or {}
-    low, high = list(low), list(high)
-    reference = reference or {}
-    for axis in range(dim):
-        value = reference.get(AXIS_NAMES[axis])
-        if value is not None:
-            low[axis], high[axis] = min(low[axis], value), max(high[axis], value)
     lengths = [float(b - a) for a, b in zip(low, high, strict=True)]
     h_global = spec.h
     if h_global is None and spec.n is not None:
@@ -201,10 +190,7 @@ def build_grid(
         points = merge_breakpoints(
             low[axis],
             high[axis],
-            [
-                *spec.breakpoints.get(name, ()),
-                *([reference[name]] if name in reference else []),
-            ],
+            spec.breakpoints.get(name, ()),
             snapped[axis] if snapped is not None and spec.auto_snap else (),
             spec.min_gap if spec.min_gap is not None else 0.1 * h,
         )

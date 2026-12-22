@@ -33,7 +33,7 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
   pads the box with void cells (default 0).
 - **Statistics:** cells, nodes, boundary faces per patch, pinch-filled cells, components, volume
   error, and cell size, aspect and grading.
-- **Web UI:** import and view models, set a reference plane and the grid profiles, apply, inspect the voxel
+- **Web UI:** import and view models, set the frame and grid profiles, apply, inspect the voxel
   mesh (fraction colouring, clip plane), pick sets, save CGNS and save or reopen projects. Built with trame + VTK on top of the core library.
 
 ## Architecture

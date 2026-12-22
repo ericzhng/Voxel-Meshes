@@ -19,9 +19,6 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, axis-aligned in a user-ch
 - **Grid:** practical spacing controls per axis:
   - a global target size;
   - partition breakpoints the mesh must coincide with;
-  - a reference line (2D) or plane (3D), perpendicular to a global axis, that the mesh starts
-    from (`grid.reference`): a virtual plane that is always a grid line, and the grid box grows to
-    reach it. Nothing is rotated; the web UI always uses the global axes;
   - per-segment uniform, end-spacing or relative size-function distributions;
   - refinement zones.
 
@@ -389,7 +386,6 @@ frame:
 grid:
   h: 0.5e-3                 # global target size (m), all axes unless overridden
   auto_snap: true           # add axis-perpendicular planar CAD faces as breakpoints
-  reference: { x: 0.05 }    # global plane x = 0.05 m (a line in 2D) the mesh starts from
   breakpoints:
     e3: [0.002, 0.010]      # local coordinates (m) the mesh must coincide with
   axes:
