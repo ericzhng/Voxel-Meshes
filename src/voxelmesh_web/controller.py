@@ -37,6 +37,7 @@ from voxelmesh_web.state import (
     job_from_state,
     mesh_dimension,
     parse_numbers,
+    rotation_to_direction,
     state_from_job,
     to_mm,
 )
@@ -599,12 +600,23 @@ class Controller:
         return camera_path(start, self.scene.camera_state(), steps)
 
     def align_frame(self) -> None:
-        """Turn the coordinate frame, and with it the grid, to follow the model.
+        """Make the frame and the model agree.
+
+        For a preset formula shape the shape is turned about its centre so that its long side
+        lies along the direction ``e1`` set by the user, which is left as it is. For any other
+        model the frame is turned, and with it the grid, to follow the model.
 
         The camera is left alone; the caller shows the standard view it wants.
         """
         if self.geometry is None:
             raise ValueError("load a model first")
+        if self.state["source"] == "implicit" and self.state["formula_shape"] != "custom":
+            wanted = parse_numbers(self.state["direction"], 3, "direction")
+            angle = rotation_to_direction(self.state, (wanted[0], wanted[1], wanted[2]))
+            self.state["fp_rot"] = f"{angle + 0.0:.9g}"
+            self.load()
+            self.state["message"] = f"Turned the shape {angle:.4g}\u00b0 to follow the direction"
+            return
         normal, direction = picking.aligned_axes(self.geometry)
         # Adding zero turns -0.0 into 0.0 in the form fields.
         self.state["normal"] = ", ".join(f"{v:.9g}" for v in normal.round(12) + 0.0)

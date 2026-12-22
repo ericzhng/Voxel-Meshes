@@ -334,7 +334,12 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             state.formula_math = to_mathml(f_text)
             if state.formula_shape == "custom" and shape != "custom":
                 # Start the custom formula from the shape that was shown.
-                f, box = formula_region({**values, "formula_shape": shape})
+                keep = {
+                    "formula_shape": shape,
+                    "normal": state.normal,
+                    "direction": state.direction,
+                }
+                f, box = formula_region({**values, **keep})
                 state.implicit_f = f
                 for key, value in zip(WINDOW_KEYS, box, strict=True):
                     state[key] = f"{value:.6g}"

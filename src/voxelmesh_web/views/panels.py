@@ -294,7 +294,10 @@ def _formula_inputs() -> None:
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note("The voxel axes: e₁ follows the direction, e₃ the normal.")
     _button("Align to model", (actions["align"], f"[{CAMERA}]"), primary=True)
-    _note("Turns the frame and grid to follow the flat faces or straight edges.")
+    _note(
+        "A formula shape is turned so that its long side follows the direction. Any other "
+        "model turns the frame and grid to follow its flat faces or straight edges."
+    )
     with html.Div(v_if="dimension == 3"):
         _heading("Preset planes")
         for name in ("XY", "YZ", "ZX"):

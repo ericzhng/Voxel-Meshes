@@ -29,6 +29,7 @@ from voxelmesh_web.state import (
     default_state,
     job_from_state,
     mesh_dimension,
+    rotation_to_direction,
     state_from_job,
     to_metres,
     to_mm,
@@ -1044,16 +1045,69 @@ def test_circle_has_no_direction_to_align_with() -> None:
         picking.aligned_axes(geometry)
 
 
-def test_2d_view_turns_the_frame_counter_clockwise_on_screen() -> None:
+def test_align_turns_a_formula_shape_to_the_direction_not_the_frame() -> None:
     session = Controller({})
-    session.state.update(source="implicit", dimension=2, formula_shape="ellipse", fp_rot="30")
+    session.state.update(source="implicit", dimension=2, formula_shape="ellipse")
     session.scene = Scene()
     session.load()
+    session.state["direction"] = "1, 1, 0"
+    assert session.state["fp_rot"] == "0"  # typing a direction turns nothing
     session.align_frame()
+    assert session.state["direction"] == "1, 1, 0"
+    assert float(session.state["fp_rot"]) == pytest.approx(45.0)
+    assert isinstance(session.geometry, api.PolyRegion)
+    major = picking._principal_direction(session.geometry.vertices[session.geometry.segments])
+    assert major == pytest.approx([np.sqrt(0.5), np.sqrt(0.5), 0.0], abs=1e-2)
     session.view("top")
     cam = session.scene.camera_state()
     back = (cam.position - cam.focal) / np.linalg.norm(cam.position - cam.focal)
     right = np.cross(cam.up, back)
-    e1 = np.array([float(v) for v in session.state["direction"].split(",")])
-    angle = np.degrees(np.arctan2(e1 @ cam.up, e1 @ right))
-    assert angle == pytest.approx(30.0, abs=1.0)
+    on_screen = np.degrees(np.arctan2(major @ cam.up, major @ right))
+    assert on_screen == pytest.approx(45.0, abs=1.0)  # counter-clockwise
+
+
+@pytest.mark.parametrize("shape", ["ellipse", "rectangle", "rounded", "slot"])
+def test_direction_does_not_turn_a_preset_shape(shape: str) -> None:
+    state = default_state()
+    state.update(source="implicit", dimension=2, formula_shape=shape, fp_rot="20")
+    before = api.load_geometry(job_from_state(state))
+    state.update(direction="1, 1, 0")
+    after = api.load_geometry(job_from_state(state))
+    assert isinstance(before, api.PolyRegion)
+    assert isinstance(after, api.PolyRegion)
+    assert after.area() == pytest.approx(before.area(), rel=2e-3)
+    np.testing.assert_allclose(
+        np.ptp(after.vertices, axis=0), np.ptp(before.vertices, axis=0), atol=1e-3
+    )
+    np.testing.assert_allclose(after.vertices.mean(axis=0), before.vertices.mean(axis=0), atol=1e-4)
+
+
+@pytest.mark.parametrize(
+    ("shape", "params", "direction", "angle"),
+    [
+        ("ellipse", {"fp_a": "200", "fp_b": "100"}, (0, 1, 0), 90.0),
+        ("ellipse", {"fp_a": "100", "fp_b": "200"}, (0, 1, 0), 0.0),
+        ("ellipse", {"fp_a": "100", "fp_b": "200"}, (1, 0, 0), 90.0),
+        ("rectangle", {"fp_w": "400", "fp_h": "200"}, (-1, 1, 0), -45.0),
+        ("slot", {"fp_l": "400", "fp_w": "100"}, (1, 1, 5), 45.0),
+    ],
+)
+def test_rotation_to_direction(
+    shape: str, params: dict[str, str], direction: tuple[float, float, float], angle: float
+) -> None:
+    state = default_state()
+    state.update(formula_shape=shape, **params)
+    assert rotation_to_direction(state, direction) == pytest.approx(angle)
+
+
+@pytest.mark.parametrize(
+    ("shape", "direction"),
+    [("circle", (1, 0, 0)), ("ring", (1, 0, 0)), ("ellipse", (0, 0, 1))],
+)
+def test_rotation_to_direction_rejects_shapes_without_a_long_side(
+    shape: str, direction: tuple[float, float, float]
+) -> None:
+    state = default_state()
+    state.update(formula_shape=shape, fp_a="100", fp_b="100")
+    with pytest.raises(ValueError, match=r"long side|perpendicular|equal"):
+        rotation_to_direction(state, direction)
