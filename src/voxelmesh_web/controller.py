@@ -489,10 +489,10 @@ class Controller:
             self._move_slice(self._slice_normal(), 0.5)
 
     def _update_cad_faces(self) -> None:
-        """List the faces of a CAD file that is meshed as a 2D face, and choose one if needed.
+        """List the faces of a CAD file that is meshed as a 2D face, and keep one chosen.
 
-        The list stays empty, and the face field hidden, when the choice is automatic: a mesh
-        file, a 3D model, a plane cut or a file with a single face.
+        The list stays empty, and the face field hidden, for a mesh file, a 3D model or a plane
+        cut. A file with a single face lists just that face.
         """
         path = str(self.state["file_path"]).strip()
         flat = self.state["source"] == "file" and self.state["model_dim"] == 2
@@ -501,15 +501,9 @@ class Controller:
             if self._face_ids is None or self._face_ids[0] != path:
                 self._face_ids = (path, api.cad_face_ids(path))
             ids = self._face_ids[1]
-        many = len(ids) > 1
-        self.state["cad_faces"] = (
-            [{"title": f"Face {i}", "value": str(i)} for i in ids] if many else []
-        )
-        if many:
-            if str(self.state["cad_face"]) not in (str(i) for i in ids):
-                self.state["cad_face"] = str(ids[0])
-        elif ids:  # a single face: nothing to choose
-            self.state["cad_face"] = ""
+        self.state["cad_faces"] = [{"title": f"Face {i}", "value": str(i)} for i in ids]
+        if ids and str(self.state["cad_face"]) not in (str(i) for i in ids):
+            self.state["cad_face"] = str(ids[0])
 
     def check_watertight(self) -> None:
         """Check that a 3D model is closed and consistently oriented.

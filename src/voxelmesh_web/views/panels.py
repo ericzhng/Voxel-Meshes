@@ -223,14 +223,17 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                     )
                     _note("{{ slice_info }}", v_if="slice_info")
                     _field("slice_point", "Point on the plane (mm)", v_if="slice_axis === 'custom'")
-            with html.Div(v_if="model_dim === 2"):
+            with html.Div(v_if="model_dim === 2 && cad_faces.length"):
                 _heading("Face")
                 v3.VSelect(
                     v_model=("cad_face",),
                     label="CAD face",
                     items=("cad_faces",),
-                    v_if="cad_faces.length > 1",
-                    hint="The file has several faces; the mesh is made from this one",
+                    disabled=("cad_faces.length < 2",),
+                    hint=(
+                        "cad_faces.length > 1 ? 'The file has several faces; the mesh is made "
+                        "from this one' : 'The file has a single face'",
+                    ),
                     persistent_hint=True,
                     **_DENSE,
                 )

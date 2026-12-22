@@ -1000,7 +1000,7 @@ def _step_faces(path: Path, rectangles: list[tuple[float, float, float, float]])
         gmsh.finalize()
 
 
-def test_face_choice_is_offered_only_for_a_file_with_several_faces(tmp_path: Path) -> None:
+def test_face_choice_is_offered_for_every_cad_file(tmp_path: Path) -> None:
     two, one = tmp_path / "two.step", tmp_path / "one.step"
     _step_faces(two, [(0, 0, 10, 10), (50, 0, 20, 20)])
     _step_faces(one, [(0, 0, 10, 10)])
@@ -1017,5 +1017,9 @@ def test_face_choice_is_offered_only_for_a_file_with_several_faces(tmp_path: Pat
     np.testing.assert_allclose([low[0], high[0]], [0.05, 0.07], atol=1e-9)
     session.state.update(file_path=str(one), cad_face="2")
     session.load()
+    # A single face is listed too, so the field is always there for a CAD file.
+    assert [f["value"] for f in session.state["cad_faces"]] == ["1"]
+    assert session.state["cad_face"] == "1"
+    session.state["file_path"] = "model.stl"
+    session._update_cad_faces()
     assert session.state["cad_faces"] == []
-    assert session.state["cad_face"] == ""
