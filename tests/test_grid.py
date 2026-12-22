@@ -15,6 +15,7 @@ from voxelmesh.frame import Frame
 from voxelmesh.grid import build_grid, spacing
 from voxelmesh.grid.breakpoints import merge_breakpoints
 from voxelmesh.grid.refinement import Zone
+from voxelmesh.pipeline import local_reference
 from voxelmesh.units import unit_scale
 
 
@@ -121,3 +122,48 @@ def test_refinement_zone() -> None:
     assert grid.sizes(0)[near].max() <= 0.011
     assert grid.sizes(0).max() <= 0.1 * (1 + 1e-9)
     assert grid.shape[1] == 10
+
+
+@pytest.mark.parametrize(("reference", "first", "last"), [(0.37, 0.0, 1.0), (-0.2, -0.2, 1.0)])
+def test_reference_is_a_grid_line_and_stretches_the_box(
+    reference: float, first: float, last: float
+) -> None:
+    grid = build_grid([0.0, 0.0], [1.0, 0.5], GridSpec(h=0.1), reference={"e1": reference})
+    x = grid.nodes[0]
+    assert x[0] == pytest.approx(first)
+    assert x[-1] == pytest.approx(last)
+    assert np.min(np.abs(x - reference)) < 1e-12
+    assert np.all(np.diff(x) <= 0.1 * (1 + 1e-9))
+    np.testing.assert_allclose(grid.nodes[1], np.linspace(0.0, 0.5, 6))  # other axes unchanged
+
+
+def test_reference_is_validated() -> None:
+    base = {
+        "input": {"path": "x.stl", "dimension": 2},
+        "grid": {"h": 0.1, "reference": {"w": 0.0}},
+    }
+    with pytest.raises(ValueError, match="unknown axis"):
+        job_from_dict(base)
+    base["grid"]["reference"] = {"x": float("inf")}  # type: ignore[index]
+    with pytest.raises(ValueError, match="finite"):
+        job_from_dict(base)
+    base["grid"]["reference"] = {"x": 0.25}  # type: ignore[index]
+    job = job_from_dict(base)
+    assert job_from_dict(job_to_dict(job)).grid.reference == {"x": 0.25}
+
+
+def test_reference_maps_to_the_grid_axis_of_a_frame() -> None:
+    job = job_from_dict(
+        {"input": {"path": "x.stl", "dimension": 2}, "grid": {"h": 0.1, "reference": {"y": 0.3}}}
+    )
+    assert local_reference(job, Frame.from_line([1, 0, 0], [0, 0, 1])) == {"e2": 0.3}
+    # Plane normal to x: e1 = y, e2 = x cross y = z, so y is e1.
+    assert local_reference(job, Frame.from_line([0, 1, 0], [1, 0, 0])) == {"e1": 0.3}
+    # A plane normal to y has no line perpendicular to y.
+    with pytest.raises(ValueError, match="not along a grid axis"):
+        local_reference(job, Frame.from_line([1, 0, 0], [0, 1, 0]))
+    job.grid.reference = {"x": 0.3}
+    # e1 = x, e2 = y cross x = -z: x stays e1 whatever the sign of the other axis.
+    assert local_reference(job, Frame.from_line([1, 0, 0], [0, 1, 0])) == {"e1": 0.3}
+    job.grid.reference = {"z": 0.3}
+    assert local_reference(job, Frame.from_line([1, 0, 0], [0, 1, 0])) == {"e2": -0.3}

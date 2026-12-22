@@ -179,6 +179,29 @@ def refinement_zones(
     return zones
 
 
+def local_reference(job: MeshJob, frame: Frame) -> dict[str, float]:
+    """Grid lines of ``job.grid.reference``, as local coordinates (m) keyed ``e1``...
+
+    Raises:
+        ValueError: If a reference is not perpendicular to a grid axis, e.g. along the normal of
+            a 2D mesh plane.
+    """
+    out: dict[str, float] = {}
+    for name, value in job.grid.reference.items():
+        axis = "xyz".index(name)
+        for k in range(frame.dimension):
+            if abs(abs(frame.axes[k][axis]) - 1.0) < 1e-9:
+                local = value * frame.axes[k][axis] - float(frame.origin @ frame.axes[k])
+                out[AXIS_NAMES[k]] = float(local)
+                break
+        else:
+            raise ValueError(
+                f"the reference perpendicular to {name} is not along a grid axis "
+                "(it is the normal of the mesh plane, or the frame is tilted)"
+            )
+    return out
+
+
 def make_grid(
     job: MeshJob,
     geometry: Geometry,
@@ -195,6 +218,7 @@ def make_grid(
         snapped=snap_coordinates(geometry, local) if job.grid.auto_snap else None,
         zones=zones,
         cell_budget=cell_budget,
+        reference=local_reference(job, frame),
     )
 
 
