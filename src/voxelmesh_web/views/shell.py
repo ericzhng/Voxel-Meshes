@@ -8,7 +8,6 @@ Date: 2026-12-20
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -473,6 +472,12 @@ _NO_VOLUME = _GEOM_ITEMS
 _MESH_ITEMS = [*_GEOM_ITEMS[:4], {"title": "Volume", "value": "volume"}, _GEOM_ITEMS[4]]
 
 
+def _js(items: list[dict[str, str]]) -> str:
+    """JavaScript array literal with single quotes, so that it can sit in an HTML attribute."""
+    body = ",".join(f"{{title:'{i['title']}',value:'{i['value']}'}}" for i in items)
+    return f"[{body}]"
+
+
 def _representation(model: str, items: str, **extra: Any) -> None:
     """ParaView-style Representation drop-down bound to the state key ``model``.
 
@@ -508,12 +513,10 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
     ):
         _representation(
             "mesh_mode",
-            f"dimension == 3 ? {json.dumps(_MESH_ITEMS)} : {json.dumps(_NO_VOLUME)}",
+            f"dimension == 3 ? {_js(_MESH_ITEMS)} : {_js(_NO_VOLUME)}",
             v_if="stats.length",
         )
-        _representation(
-            "geom_mode", json.dumps(_GEOM_ITEMS), v_if="!stats.length && source == 'file'"
-        )
+        _representation("geom_mode", _js(_GEOM_ITEMS), v_if="!stats.length && source == 'file'")
         v3.VDivider(vertical=True, classes="mx-1", v_if="stats.length || source == 'file'")
         v3.VBtn(
             icon=("ortho ? 'mdi-perspective-less' : 'mdi-perspective-more'",),
