@@ -481,17 +481,11 @@ class Scene:
         frame: api.Frame,
         grid: api.RectilinearGrid,
         breakpoints: dict[str, list[float]],
-        reference: Mapping[str, float] | None = None,
     ) -> None:
-        """Virtual planes (lines in 2D) at the reference and the fixed grid lines.
+        """The reference, and translucent planes at the fixed grid lines of a 3D mesh.
 
-        The fixed lines of a 2D mesh are not drawn. The reference is orange and solid.
-
-        Args:
-            frame: The frame of the grid.
-            grid: The grid, which spans the planes.
-            breakpoints: Fixed grid lines (m) per axis name, in local coordinates.
-            reference: Local coordinate (m) per axis name of the reference line or plane.
+        The reference is orange: in 2D the line along ``e1`` at the start of ``e2``, in 3D the
+        plane perpendicular to ``e3`` at the start of the grid, from which the mesh is built.
         """
         dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
@@ -502,16 +496,15 @@ class Scene:
                 for number, value in enumerate(values):
                     shape = _plane(frame, low, high, a, value)
                     self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
-        for name, value in (reference or {}).items():
-            a = ("e1", "e2", "e3").index(name)
-            style = {"opacity": 0.35} if dim == 3 else {"line_width": 3.0}
-            self._put(
-                f"reference{dim}_{a}",
-                _plane(frame, low, high, a, value),
-                color=_REFERENCE_COLOR,
-                lighting=False,
-                **style,
-            )
+        a = dim - 1  # perpendicular to e3 (3D) or e2 (2D): the line or plane is along e1
+        style = {"opacity": 0.3} if dim == 3 else {"line_width": 3.0}
+        self._put(
+            f"reference{dim}",
+            _plane(frame, low, high, a, low[a]),
+            color=_REFERENCE_COLOR,
+            lighting=False,
+            **style,
+        )
 
     def show_mesh(
         self,

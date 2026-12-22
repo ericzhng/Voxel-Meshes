@@ -293,24 +293,21 @@ def _formula_inputs() -> None:
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note(
-        "The grid keeps the global axes; neither it nor the model is rotated. A reference line "
-        "(2D) or plane (3D) is a virtual plane the mesh starts from: it is always a grid line, "
-        "and the grid reaches it even if it lies outside the model."
+        "The reference line (2D) or plane (3D) gives the direction of the voxel mesh. The model "
+        "is not turned; the grid follows the reference."
     )
     _select(
         "ref_axis",
         "Reference perpendicular to",
         _options(
-            ("None", ""),
-            ("x axis (plane at x = offset)", "x"),
-            ("y axis (plane at y = offset)", "y"),
-            ("z axis (plane at z = offset)", "z"),
+            ("x axis (plane y-z)", "x"), ("y axis (plane z-x)", "y"), ("z axis (plane x-y)", "z")
         ),
     )
-    _field("ref_offset", "Offset along the axis (mm)", v_if="ref_axis")
-    _note(
-        "A 2D mesh has no line perpendicular to the normal of its plane.",
-        v_if="ref_axis && dimension == 2",
+    _field(
+        "ref_angle",
+        "Angle (deg)",
+        "Counter-clockwise about the axis. 0 gives the grid direction e₁ along y, z or x for the "
+        "x, y or z axis.",
     )
 
 

@@ -237,9 +237,7 @@ class Controller:
                 self._show_guides(frame)
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
-                    self.scene.show_frame(
-                        frame, grid, job.grid.breakpoints, api.local_reference(job, frame)
-                    )
+                    self.scene.show_frame(frame, grid, job.grid.breakpoints)
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
         if self._slice_preview() and self.state["slice_preview"]:
@@ -410,11 +408,13 @@ class Controller:
         point = normal * offset
         self.state["slice_normal"] = ", ".join(f"{v:.9g}" for v in normal.round(12) + 0.0)
         self.state["slice_point"] = ", ".join(to_mm(v) for v in point.round(12) + 0.0)
-        # The mesh direction must lie in the plane: turn it if the plane has become normal to it.
-        direction = np.array(parse_numbers(self.state["direction"], 3, "direction"))
-        if np.linalg.norm(np.cross(normal, direction)) < 1e-6 * np.linalg.norm(direction):
-            other = np.eye(3)[int(np.argmin(np.abs(normal)))]
-            self.state["direction"] = ", ".join(f"{v:.9g}" for v in other)
+        # The reference must be perpendicular to the plane, or its direction would lie across it.
+        axis = next(
+            (k for k, v in zip("xyz", np.eye(3), strict=True) if np.allclose(np.abs(normal), v)),
+            None,
+        )
+        if axis is not None:
+            self.state["ref_axis"] = axis
 
     def sync_slice(self) -> None:
         """Show the plane cut as a position along its normal within the model's extent."""
