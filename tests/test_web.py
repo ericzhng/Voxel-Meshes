@@ -1111,3 +1111,11 @@ def test_rotation_to_direction_rejects_shapes_without_a_long_side(
     state.update(formula_shape=shape, fp_a="100", fp_b="100")
     with pytest.raises(ValueError, match=r"long side|perpendicular|equal"):
         rotation_to_direction(state, direction)
+
+
+def test_formula_job_is_built_from_a_trame_state() -> None:
+    # trame's State has no ``in``: the job must be built with plain item access only.
+    server, _ = create_server("voxelmesh-test")
+    server.state.update({"source": "implicit", "dimension": 2, "direction": "1, 1, 0"})
+    job = job_from_state(server.state)
+    assert job.input.implicit is not None

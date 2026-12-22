@@ -136,11 +136,9 @@ def _positive(state: Mapping[str, Any], key: str, label: str) -> float:
 def _frame_xy(state: Mapping[str, Any]) -> tuple[tuple[float, float], tuple[float, float]] | None:
     """The xy parts of ``e1`` and ``e2`` of the frame, or None if they do not turn the shape.
 
-    None for a frame that is not set in the state, that is the identity, or whose normal is not
-    along z (the formula lives in the xy plane).
+    None for a frame that is the identity, or whose normal is not along z (the formula lives in
+    the xy plane).
     """
-    if "normal" not in state or "direction" not in state:
-        return None
     axes = api.Frame.from_line(
         parse_numbers(state["direction"], 3, "direction"),
         parse_numbers(state["normal"], 3, "normal"),
@@ -150,20 +148,22 @@ def _frame_xy(state: Mapping[str, Any]) -> tuple[tuple[float, float], tuple[floa
     return (float(axes[0][0]), float(axes[0][1])), (float(axes[1][0]), float(axes[1][1]))
 
 
-def formula_region(state: Mapping[str, Any]) -> tuple[str, list[float]]:
+def formula_region(state: Mapping[str, Any], in_frame: bool = False) -> tuple[str, list[float]]:
     """Expression ``f(x, y)`` and drawing window of the formula inputs.
 
     The region is where ``f <= 0``. A shape preset gives an exact distance-like function and a
     window that fits it with a margin; ``custom`` uses the typed formula and window.
 
     The core reads ``x, y`` as coordinates of the frame, so they turn with the direction. A
-    preset shape is kept fixed in the global xy plane instead: when ``state`` has ``normal`` and
-    ``direction`` they are folded into the expression and the window, and the direction only sets
+    preset shape is kept fixed in the global xy plane instead: with ``in_frame`` the ``normal``
+    and ``direction`` are folded into the expression and the window, and the direction only sets
     the grid axes. A custom formula stays in the frame.
 
     Args:
-        state: Mapping with the formula keys of :func:`default_state`, and optionally
-            ``normal`` and ``direction``.
+        state: Mapping with the formula keys of :func:`default_state`, and ``normal`` and
+            ``direction`` if ``in_frame``.
+        in_frame: Whether to give ``f`` and the window in the coordinates of the frame, as the
+            core reads them; otherwise they are global, which reads best on screen.
 
     Returns:
         The expression in ``x, y`` (mm) and ``[xmin, xmax, ymin, ymax]`` (mm).
@@ -180,7 +180,7 @@ def formula_region(state: Mapping[str, Any]) -> tuple[str, list[float]]:
     (cx,) = parse_numbers(state["fc_x"], 1, "centre x")
     (cy,) = parse_numbers(state["fc_y"], 1, "centre y")
     (rot,) = parse_numbers(state["fp_rot"], 1, "rotation")
-    turn = _frame_xy(state)
+    turn = _frame_xy(state) if in_frame else None
     if turn is None:
         gx, gy = "x", "y"
     else:  # global coordinates of a point given by its frame coordinates x, y
@@ -472,7 +472,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
     dimension = int(state["dimension"])
     source: dict[str, Any] = {"dimension": dimension, "units": "mm"}
     if state["source"] == "implicit":
-        f, window = formula_region(state)
+        f, window = formula_region(state, in_frame=True)
         source["implicit"] = {
             "f": f,
             "window": window,

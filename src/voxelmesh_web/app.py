@@ -339,7 +339,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
                     "normal": state.normal,
                     "direction": state.direction,
                 }
-                f, box = formula_region({**values, **keep})
+                f, box = formula_region({**values, **keep}, in_frame=True)
                 state.implicit_f = f
                 for key, value in zip(WINDOW_KEYS, box, strict=True):
                     state[key] = f"{value:.6g}"
