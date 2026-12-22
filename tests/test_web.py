@@ -938,3 +938,38 @@ def test_plane_cut_outside_the_model_says_where_the_model_is(tmp_path: Path) -> 
     # The slider showing the plane that is already set must not move it.
     session.set_slice_position()
     assert session.state["slice_point"] == "0, 0, 0"
+
+
+def test_plane_cut_previews_the_plane_against_the_body(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    session.state.update(slice_enabled=True, dimension=2)
+    session.centre_slice()
+    session.load()
+    assert session.scene is not None
+    actors: Any = session.scene.plotter.renderer.actors
+    # The section is what is shown as the model, not the body's triangles.
+    assert actors["geom"].visibility
+    assert actors["geom"].mapper.dataset.n_cells > 0
+    assert not any(k.startswith("geom_") and v.visibility for k, v in actors.items())
+    assert actors["slice_body"].visibility
+    plane = actors["slice_plane"].mapper.dataset
+    # A 40 x 30 x 20 mm box cut at z = 10 mm: the plane lies at that height, beyond the box.
+    np.testing.assert_allclose(plane.points[:, 2], 0.01, atol=1e-12)
+    assert np.ptp(plane.points[:, 0]) >= 0.04 or np.ptp(plane.points[:, 1]) >= 0.04
+    # Moving the slider moves the plane at once.
+    session.state["slice_pos"] = 75
+    session.set_slice_position()
+    actors = session.scene.plotter.renderer.actors
+    np.testing.assert_allclose(actors["slice_plane"].mapper.dataset.points[:, 2], 0.015, atol=1e-12)
+    # The camera is a 3D one (not face on) and the standard views are available.
+    assert not session.scene.parallel
+    session.view("top")
+    np.testing.assert_allclose(session.scene.camera.direction, [0, 0, -1], atol=1e-9)
+    session.view("front")
+    np.testing.assert_allclose(session.scene.camera.direction, [0, 1, 0], atol=1e-9)
+    # Once a mesh exists the preview goes away.
+    session.state.update(h="10")
+    session.apply()
+    session.redraw()
+    actors = session.scene.plotter.renderer.actors
+    assert not actors["slice_plane"].visibility

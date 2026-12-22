@@ -241,6 +241,8 @@ class Controller:
                     self.scene.show_frame(frame, grid, job.grid.breakpoints)
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
+        if self._slice_preview():
+            self._draw_slice_preview()
         if mesh is not None and self.result is not None:
             clip = None
             if self.state["clip_enabled"] and mesh.dimension == 3:
@@ -251,15 +253,16 @@ class Controller:
             self.scene.show_sets(mesh, self.result.sets, clip)
         self.scene.show_points(self._picked)
         if reset_camera:
-            self.scene.look_at(frame)
+            # A plane cut opens in 3D so that the plane can be seen against the body.
+            self.scene.look_at(None if self._slice_preview() else frame)
             self.state["ortho"] = self.scene.parallel
         self._refresh()
 
-    def _tessellated(self) -> api.TriSurface | None:
+    def _body(self) -> api.TriSurface | None:
         """Triangles the importer makes of a model file, or ``None`` for a formula.
 
-        A 2D file is reduced to its outline on load, so its surface is read again; the result
-        is kept until the input settings change.
+        A 2D file or a plane cut is reduced to its outline on load, so the surface is read again;
+        the result is kept until the file, tolerance or scale changes.
         """
         if isinstance(self.geometry, api.TriSurface):
             return self.geometry
@@ -276,6 +279,28 @@ class Controller:
                 surface = surface.scaled(factors)
             self._tessellation = (key, surface)
         return self._tessellation[1]
+
+    def _tessellated(self) -> api.TriSurface | None:
+        """Triangles to show as the model: none for a plane cut, which is shown as its section."""
+        return None if self.state["slice_enabled"] else self._body()
+
+    def _slice_preview(self) -> bool:
+        """Whether the cut plane is drawn in 3D with a ghost of the body."""
+        return bool(
+            self.state["slice_enabled"] and self.state["source"] == "file" and self.result is None
+        )
+
+    def _draw_slice_preview(self) -> None:
+        """Ghost of the body and the cutting plane, to see where the section is taken."""
+        assert self.scene is not None
+        try:
+            body = self._body()
+            normal = self._slice_normal()
+            point = np.array(parse_numbers(self.state["slice_point"], 3, "slice point")) * 1e-3
+        except (OSError, ValueError):
+            return  # half-typed values
+        if body is not None:
+            self.scene.show_slice_plane(body, normal, float(point @ normal))
 
     def _show_guides(self, frame: api.Frame) -> None:
         """Measuring grid with tick labels and the bounding box of the model."""
@@ -373,7 +398,7 @@ class Controller:
 
     def _slice_span(self, normal: NDArray[np.float64]) -> tuple[float, float] | None:
         """Range (m) of the model along ``normal``; ``None`` without a model file."""
-        surface = self._tessellated()
+        surface = self._body()
         if surface is None:
             return None
         along = surface.vertices @ normal
@@ -438,6 +463,7 @@ class Controller:
             return
         self._put_slice_plane(normal, span[0] + fraction * (span[1] - span[0]))
         self.sync_slice()
+        self.redraw()  # the plane follows at once; the section follows after the reload
 
     def set_slice_position(self) -> None:
         """Move the cutting plane along its normal to the slider position (percent)."""
@@ -487,7 +513,7 @@ class Controller:
         axes = np.eye(3)
         if self.geometry is not None:
             frame = api.make_frame(job_from_state(self.state).frame, self.geometry)
-            if frame.dimension == 2:
+            if frame.dimension == 2 and not self._slice_preview():
                 self.scene.look_at(frame)
                 return
             axes = frame.axes

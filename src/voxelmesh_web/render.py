@@ -23,6 +23,7 @@ from voxelmesh_web import picking
 # ParaView defaults: a light solid colour with dark blue edges.
 _SURFACE_COLOR = "#e6e6e6"
 _EDGE_COLOR = "#000080"
+_PLANE_COLOR = "#f59e0b"  # cutting plane
 _VOLUME_OPACITY = 0.35
 _FEATURE_ANGLE = 30.0  # degrees, ParaView's default
 # ParaView's representation menu, in its order (alphabetical by label).
@@ -401,6 +402,37 @@ class Scene:
                 self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
         else:
             self._put("geom_surface", data, color=_SURFACE_COLOR)
+
+    def show_slice_plane(
+        self, body: api.TriSurface, normal: NDArray[np.float64], offset: float
+    ) -> None:
+        """Faint body and a translucent plane through it, drawn to place a plane cut.
+
+        Args:
+            body: Triangles of the whole model (global coordinates, m).
+            normal: Unit plane normal ``(3,)``.
+            offset: Plane position along ``normal`` (m).
+        """
+        self._put("slice_body", geometry_data(body), color=_SURFACE_COLOR, opacity=0.2)
+        other = np.eye(3)[int(np.argmin(np.abs(normal)))]
+        u = np.cross(normal, other)
+        u /= np.linalg.norm(u)
+        v = np.cross(normal, u)
+        a, b = body.vertices @ u, body.vertices @ v
+        pad = 0.08 * max(float(np.ptp(a)), float(np.ptp(b)), 1e-12)
+        a0, a1, b0, b1 = a.min() - pad, a.max() + pad, b.min() - pad, b.max() + pad
+        corners = [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]
+        quad = np.array([normal * offset + p * u + q * v for p, q in corners])
+        self._put(
+            "slice_plane",
+            pv.PolyData(quad, faces=[4, 0, 1, 2, 3]),
+            color=_PLANE_COLOR,
+            opacity=0.3,
+            show_edges=True,
+            edge_color=_PLANE_COLOR,
+            line_width=2,
+            lighting=False,
+        )
 
     def show_bbox(
         self, frame: api.Frame, low: NDArray[np.float64], high: NDArray[np.float64]

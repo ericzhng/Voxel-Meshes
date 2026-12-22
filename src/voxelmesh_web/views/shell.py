@@ -516,8 +516,16 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             f"dimension == 3 ? {_js(_MESH_ITEMS)} : {_js(_NO_VOLUME)}",
             v_if="stats.length",
         )
-        _representation("geom_mode", _js(_GEOM_ITEMS), v_if="!stats.length && source == 'file'")
-        v3.VDivider(vertical=True, classes="mx-1", v_if="stats.length || source == 'file'")
+        _representation(
+            "geom_mode",
+            _js(_GEOM_ITEMS),
+            v_if="!stats.length && source == 'file' && !slice_enabled",
+        )
+        v3.VDivider(
+            vertical=True,
+            classes="mx-1",
+            v_if="stats.length || (source == 'file' && !slice_enabled)",
+        )
         v3.VBtn(
             icon=("ortho ? 'mdi-perspective-less' : 'mdi-perspective-more'",),
             title=(
@@ -527,30 +535,32 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             size="small",
             variant="text",
             color=("ortho ? 'primary' : undefined",),
-            v_if="dimension == 3",
+            v_if="dimension == 3 || (slice_enabled && !stats.length)",
             click=(actions["projection"], f"[{CAMERA}]"),
         )
         _tool(
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
-            v_if="dimension == 3",
+            v_if="dimension == 3 || (slice_enabled && !stats.length)",
             click=(actions["fit"], f"[{CAMERA}]"),
         )
-        v3.VDivider(vertical=True, classes="mx-1", v_if="dimension == 3")
+        v3.VDivider(
+            vertical=True, classes="mx-1", v_if="dimension == 3 || (slice_enabled && !stats.length)"
+        )
         for name, tip in _VIEWS:
             with v3.VBtn(
                 title=tip,
                 size="small",
                 variant="text",
                 icon=True,
-                v_if="dimension == 3",
+                v_if="dimension == 3 || (slice_enabled && !stats.length)",
                 click=(actions["view"], f"['{name}', {CAMERA}]"),
             ):
                 html.Span(v_html=(f"view_icon_{name}", _view_icon(name)), style="display:flex")
         _tool(
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
-            v_if="dimension == 2",
+            v_if="dimension == 2 && !(dimension == 3 || (slice_enabled && !stats.length))",
             click=(actions["view"], f"['top', {CAMERA}]"),
         )
         v3.VDivider(vertical=True, classes="mx-1")
