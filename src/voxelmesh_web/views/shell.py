@@ -556,11 +556,6 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         v3.VDivider(vertical=True, classes="mx-1")
         _scale_menu()
         _tool(
-            "mdi-axis-arrow-lock",
-            "Align the grid frame (normal and direction) with the model's largest flat faces",
-            click=actions["align"],
-        )
-        _tool(
             "mdi-grid",
             "Show grid lines",
             click="show_grid = !show_grid",
