@@ -37,18 +37,12 @@ from voxelmesh_web.state import (
     job_from_state,
     mesh_dimension,
     parse_numbers,
-    rotation_to_direction,
     state_from_job,
     to_mm,
 )
 
 _log = logging.getLogger(__name__)
 
-PRESETS = {
-    "XY": ("0, 0, 1", "1, 0, 0"),
-    "YZ": ("1, 0, 0", "0, 1, 0"),
-    "ZX": ("0, 1, 0", "0, 0, 1"),
-}
 GEOMETRY_KEYS = (
     "model_dim",
     "source",
@@ -243,7 +237,9 @@ class Controller:
                 self._show_guides(frame)
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
-                    self.scene.show_frame(frame, grid, job.grid.breakpoints)
+                    self.scene.show_frame(
+                        frame, grid, job.grid.breakpoints, api.local_reference(job, frame)
+                    )
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
         if self._slice_preview() and self.state["slice_preview"]:
@@ -599,39 +595,7 @@ class Controller:
         self._point_camera(name)
         return camera_path(start, self.scene.camera_state(), steps)
 
-    def align_frame(self) -> None:
-        """Make the frame and the model agree.
-
-        For a preset formula shape the shape is turned about its centre so that its long side
-        lies along the direction ``e1`` set by the user, which is left as it is. For any other
-        model the frame is turned, and with it the grid, to follow the model.
-
-        The camera is left alone; the caller shows the standard view it wants.
-        """
-        if self.geometry is None:
-            raise ValueError("load a model first")
-        if self.state["source"] == "implicit" and self.state["formula_shape"] != "custom":
-            wanted = parse_numbers(self.state["direction"], 3, "direction")
-            angle = rotation_to_direction(self.state, (wanted[0], wanted[1], wanted[2]))
-            self.state["fp_rot"] = f"{angle + 0.0:.9g}"
-            self.load()
-            self.state["message"] = f"Turned the shape {angle:.4g}\u00b0 to follow the direction"
-            return
-        normal, direction = picking.aligned_axes(self.geometry)
-        # Adding zero turns -0.0 into 0.0 in the form fields.
-        self.state["normal"] = ", ".join(f"{v:.9g}" for v in normal.round(12) + 0.0)
-        self.state["direction"] = ", ".join(f"{v:.9g}" for v in direction.round(12) + 0.0)
-        self.result = None
-        self.state["stats"] = []
-        self.preview_grid()
-        self.redraw()
-        self.state["message"] = "Coordinate frame aligned with the model"
-
     # -- frame and grid --------------------------------------------------------------------
-    def preset(self, name: str) -> None:
-        """Apply an XY/YZ/ZX frame preset."""
-        self.state["normal"], self.state["direction"] = PRESETS[name]
-
     def preview_grid(self) -> None:
         """Update the spacing plot and cell estimate."""
         if self.geometry is None:
@@ -808,30 +772,18 @@ class Controller:
             direction = stop - start
             offset = (geometry.vertices[0] - start) @ geometry.normal
             point = start + direction * offset / (direction @ geometry.normal)
-        if mode == "direction":
-            axis = picking.nearest_edge_direction(geometry, point)
-            self.state["direction"] = ", ".join(f"{v:.9g}" for v in axis)
-        else:
-            if cell is None or not isinstance(geometry, api.TriSurface):
-                raise ValueError("face picking needs a 3D model")
-            normal = picking.planar_face_normal(geometry, cell)
-            if mode == "normal":
-                self.state["normal"] = ", ".join(f"{v:.9g}" for v in normal)
-                direction = np.array(parse_numbers(self.state["direction"], 3, "direction"))
-                if np.linalg.norm(np.cross(normal, direction)) < 1e-6 * np.linalg.norm(direction):
-                    # Keep the frame valid: take the global axis least aligned with the normal.
-                    other = np.eye(3)[int(np.argmin(np.abs(normal)))]
-                    self.state["direction"] = ", ".join(f"{v:.9g}" for v in other)
-            elif mode == "partition":
-                frame = api.make_frame(job_from_state(self.state).frame, geometry)
-                local = frame.axes @ normal
-                axis_id = int(np.argmax(np.abs(local)))
-                if abs(local[axis_id]) < 1 - 1e-6:
-                    raise ValueError("the face is not perpendicular to a grid axis")
-                value = float(frame.to_local(point[None])[0, axis_id])
-                key = f"bp_e{axis_id + 1}"
-                values = parse_numbers(self.state[key])
-                self.state[key] = ", ".join(f"{v:.9g}" for v in [*values, value / 1e-3])
+        if cell is None or not isinstance(geometry, api.TriSurface):
+            raise ValueError("face picking needs a 3D model")
+        normal = picking.planar_face_normal(geometry, cell)
+        frame = api.make_frame(job_from_state(self.state).frame, geometry)
+        local = frame.axes @ normal
+        axis_id = int(np.argmax(np.abs(local)))
+        if abs(local[axis_id]) < 1 - 1e-6:
+            raise ValueError("the face is not perpendicular to a grid axis")
+        value = float(frame.to_local(point[None])[0, axis_id])
+        key = f"bp_e{axis_id + 1}"
+        values = parse_numbers(self.state[key])
+        self.state[key] = ", ".join(f"{v:.9g}" for v in [*values, value / 1e-3])
         self.state["pick_mode"] = ""
         self.preview_grid()
         self.redraw()

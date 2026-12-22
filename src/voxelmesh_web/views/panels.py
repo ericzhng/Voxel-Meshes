@@ -16,7 +16,7 @@ from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
 from voxelmesh_web.state import FORMULA_SHAPES
-from voxelmesh_web.views.shell import ACCEPT, CAMERA, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
+from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
 
 _DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
 _AXES = ("e1", "e2", "e3")
@@ -292,22 +292,26 @@ def _formula_inputs() -> None:
 
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _note("The voxel axes: e₁ follows the direction, e₃ the normal.")
-    _button("Align to model", (actions["align"], f"[{CAMERA}]"), primary=True)
     _note(
-        "A formula shape is turned so that its long side follows the direction. Any other "
-        "model turns the frame and grid to follow its flat faces or straight edges."
+        "The grid keeps the global axes; neither it nor the model is rotated. A reference line "
+        "(2D) or plane (3D) is a virtual plane the mesh starts from: it is always a grid line, "
+        "and the grid reaches it even if it lies outside the model."
     )
-    with html.Div(v_if="dimension == 3"):
-        _heading("Preset planes")
-        for name in ("XY", "YZ", "ZX"):
-            _button(name, (actions["preset"], f"['{name}']"))
-    _field("normal", "Normal (e₃)", v_if="dimension == 3")
-    _field("direction", "Direction (e₁)")
-    with html.Div(v_if="dimension == 3"):
-        _heading("Pick on the model")
-        _pick("Face for e₃", "normal")
-        _pick("Edge for e₁", "direction")
+    _select(
+        "ref_axis",
+        "Reference perpendicular to",
+        _options(
+            ("None", ""),
+            ("x axis (plane at x = offset)", "x"),
+            ("y axis (plane at y = offset)", "y"),
+            ("z axis (plane at z = offset)", "z"),
+        ),
+    )
+    _field("ref_offset", "Offset along the axis (mm)", v_if="ref_axis")
+    _note(
+        "A 2D mesh has no line perpendicular to the normal of its plane.",
+        v_if="ref_axis && dimension == 2",
+    )
 
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
@@ -532,7 +536,7 @@ def _tree(actions: dict[str, Callable[..., Any]]) -> None:
         v_model_opened=("tree_open",), density="compact", nav=True, classes="vm-tree py-1"
     ):
         _leaf("Geometry", "geometry", "mdi-file-import-outline", done="model_info")
-        _leaf("Coordinate frame", "frame", "mdi-axis-arrow")
+        _leaf("Reference plane", "frame", "mdi-vector-line")
         with _branch("Grid", "grid", "mdi-grid"):
             with _branch("Segments", "segments", "mdi-format-line-spacing"):
                 _removable(
@@ -568,7 +572,7 @@ def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
     """
     forms = (
         ("geometry", "Geometry", _import_panel),
-        ("frame", "Coordinate frame", _frame_panel),
+        ("frame", "Reference plane", _frame_panel),
         ("grid", "Grid", _grid_panel),
         ("segments", "Segments", _segment_panel),
         ("zones", "Refinement", _zone_panel),

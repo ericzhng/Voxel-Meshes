@@ -44,6 +44,7 @@ VIEWS = {
     )
 }
 _AXIS_COLORS = ("red", "green", "blue")
+_REFERENCE_COLOR = "#e8590c"
 
 
 def nice_step(extent: float, divisions: int = 10) -> float:
@@ -70,6 +71,25 @@ def nice_step(extent: float, divisions: int = 10) -> float:
 def format_length(value: float, scale: float = 1.0, name: str = "") -> str:
     """Length as text in a display unit, e.g. ``format_length(0.01, 1e-3, "mm")`` -> ``"10 mm"``."""
     return f"{round(value / scale, 6) + 0.0:.6g} {name}".strip()
+
+
+def _plane(
+    frame: api.Frame, low: NDArray[np.float64], high: NDArray[np.float64], axis: int, value: float
+) -> pv.PolyData:
+    """Rectangle (3D) or segment (2D) at ``value`` on a local axis, spanning the grid box."""
+    dim = frame.dimension
+    others = [k for k in range(dim) if k != axis]
+    if dim == 3:
+        u, v = others
+        corners = np.empty((4, 3))
+        corners[:, u] = [low[u], high[u], high[u], low[u]]
+        corners[:, v] = [low[v], low[v], high[v], high[v]]
+        corners[:, axis] = value
+        return pv.PolyData(frame.to_global(corners), faces=[4, 0, 1, 2, 3])
+    ends = np.empty((2, 2))
+    ends[:, others[0]] = [low[others[0]], high[others[0]]]
+    ends[:, axis] = value
+    return pv.PolyData(frame.to_global(ends), lines=[2, 0, 1])
 
 
 def reference_grid(
@@ -461,22 +481,37 @@ class Scene:
         frame: api.Frame,
         grid: api.RectilinearGrid,
         breakpoints: dict[str, list[float]],
+        reference: Mapping[str, float] | None = None,
     ) -> None:
-        """Translucent planes at the fixed grid lines of a 3D mesh."""
-        if frame.dimension != 3:
-            return
+        """Virtual planes (lines in 2D) at the reference and the fixed grid lines.
+
+        The fixed lines of a 2D mesh are not drawn. The reference is orange and solid.
+
+        Args:
+            frame: The frame of the grid.
+            grid: The grid, which spans the planes.
+            breakpoints: Fixed grid lines (m) per axis name, in local coordinates.
+            reference: Local coordinate (m) per axis name of the reference line or plane.
+        """
+        dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
         high = np.array([x[-1] for x in grid.nodes])
-        for name, values in breakpoints.items():
+        if dim == 3:
+            for name, values in breakpoints.items():
+                a = ("e1", "e2", "e3").index(name)
+                for number, value in enumerate(values):
+                    shape = _plane(frame, low, high, a, value)
+                    self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
+        for name, value in (reference or {}).items():
             a = ("e1", "e2", "e3").index(name)
-            u, v = (a + 1) % 3, (a + 2) % 3
-            for number, value in enumerate(values):
-                quad = np.empty((4, 3))
-                quad[:, a] = value
-                quad[:, u] = [low[u], high[u], high[u], low[u]]
-                quad[:, v] = [low[v], low[v], high[v], high[v]]
-                plane = pv.PolyData(frame.to_global(quad), faces=[4, 0, 1, 2, 3])
-                self._put(f"bp{a}_{number}", plane, color=_AXIS_COLORS[a], opacity=0.2)
+            style = {"opacity": 0.35} if dim == 3 else {"line_width": 3.0}
+            self._put(
+                f"reference{dim}_{a}",
+                _plane(frame, low, high, a, value),
+                color=_REFERENCE_COLOR,
+                lighting=False,
+                **style,
+            )
 
     def show_mesh(
         self,

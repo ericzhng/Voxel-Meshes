@@ -14,8 +14,6 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
-import numpy as np
-
 from voxelmesh import api
 from voxelmesh.units import unit_scale
 
@@ -62,6 +60,8 @@ def default_state() -> dict[str, Any]:
         "fw_y1": "150",
         "normal": "0, 0, 1",
         "direction": "1, 0, 0",
+        "ref_axis": "",
+        "ref_offset": "0",
         "h": "",
         "n": "40",
         "auto_snap": True,
@@ -133,37 +133,17 @@ def _positive(state: Mapping[str, Any], key: str, label: str) -> float:
     return value
 
 
-def _frame_xy(state: Mapping[str, Any]) -> tuple[tuple[float, float], tuple[float, float]] | None:
-    """The xy parts of ``e1`` and ``e2`` of the frame, or None if they do not turn the shape.
-
-    None for a frame that is the identity, or whose normal is not along z (the formula lives in
-    the xy plane).
-    """
-    axes = api.Frame.from_line(
-        parse_numbers(state["direction"], 3, "direction"),
-        parse_numbers(state["normal"], 3, "normal"),
-    ).axes
-    if abs(axes[2][2]) < 1.0 - 1e-9 or np.allclose(axes[:2, :2], np.eye(2), atol=1e-12):
-        return None
-    return (float(axes[0][0]), float(axes[0][1])), (float(axes[1][0]), float(axes[1][1]))
-
-
-def formula_region(state: Mapping[str, Any], in_frame: bool = False) -> tuple[str, list[float]]:
+def formula_region(state: Mapping[str, Any]) -> tuple[str, list[float]]:
     """Expression ``f(x, y)`` and drawing window of the formula inputs.
 
     The region is where ``f <= 0``. A shape preset gives an exact distance-like function and a
     window that fits it with a margin; ``custom`` uses the typed formula and window.
 
-    The core reads ``x, y`` as coordinates of the frame, so they turn with the direction. A
-    preset shape is kept fixed in the global xy plane instead: with ``in_frame`` the ``normal``
-    and ``direction`` are folded into the expression and the window, and the direction only sets
-    the grid axes. A custom formula stays in the frame.
+    The shape is placed in global x, y; a rotation turns it about its centre. The grid never
+    rotates, so these are also the coordinates of the mesh.
 
     Args:
-        state: Mapping with the formula keys of :func:`default_state`, and ``normal`` and
-            ``direction`` if ``in_frame``.
-        in_frame: Whether to give ``f`` and the window in the coordinates of the frame, as the
-            core reads them; otherwise they are global, which reads best on screen.
+        state: Mapping with the formula keys of :func:`default_state`.
 
     Returns:
         The expression in ``x, y`` (mm) and ``[xmin, xmax, ymin, ymax]`` (mm).
@@ -180,13 +160,7 @@ def formula_region(state: Mapping[str, Any], in_frame: bool = False) -> tuple[st
     (cx,) = parse_numbers(state["fc_x"], 1, "centre x")
     (cy,) = parse_numbers(state["fc_y"], 1, "centre y")
     (rot,) = parse_numbers(state["fp_rot"], 1, "rotation")
-    turn = _frame_xy(state) if in_frame else None
-    if turn is None:
-        gx, gy = "x", "y"
-    else:  # global coordinates of a point given by its frame coordinates x, y
-        (e1x, e1y), (e2x, e2y) = turn
-        gx, gy = f"({e1x:.12g}*x + {e2x:.12g}*y)", f"({e1y:.12g}*x + {e2y:.12g}*y)"
-    dx, dy = f"({gx} - {cx:.9g})", f"({gy} - {cy:.9g})"
+    dx, dy = f"(x - {cx:.9g})", f"(y - {cy:.9g})"
     if rot % 360.0 == 0.0:
         x, y = dx, dy
     else:
@@ -235,46 +209,7 @@ def formula_region(state: Mapping[str, Any], in_frame: bool = False) -> tuple[st
     c, s = abs(math.cos(math.radians(rot))), abs(math.sin(math.radians(rot)))
     hx, hy = half[0] * c + half[1] * s, half[0] * s + half[1] * c
     box = [cx - hx - margin, cx + hx + margin, cy - hy - margin, cy + hy + margin]
-    if turn is not None:  # bounding box, in the frame, of the window around the shape
-        corners = np.array([[X, Y] for X in box[:2] for Y in box[2:]])
-        local = corners @ np.array(turn).T
-        box = [float(local[:, 0].min()), float(local[:, 0].max())]
-        box += [float(local[:, 1].min()), float(local[:, 1].max())]
     return f, box
-
-
-def rotation_to_direction(state: Mapping[str, Any], direction: tuple[float, float, float]) -> float:
-    """Rotation of a preset shape that puts its long side along a direction.
-
-    The shape is turned about its centre, in the xy plane of the formula.
-
-    Args:
-        state: Mapping with the formula keys of :func:`default_state`.
-        direction: Wanted direction of the long side (any length), e.g. ``e1``.
-
-    Returns:
-        The angle in degrees, counter-clockwise from +x, in ``(-90, 90]``.
-
-    Raises:
-        ValueError: If the shape has no long side (circle, ring, or equal sides), or the
-            direction is perpendicular to the plane of the formula.
-    """
-    shape = state["formula_shape"]
-    keys = {"ellipse": ("a", "b"), "rectangle": ("w", "h"), "rounded": ("w", "h")}
-    if shape == "slot":
-        along_y = False
-    elif shape in keys:
-        first, second = (_positive(state, f"fp_{k}", _LABELS[k]) for k in keys[shape])
-        if math.isclose(first, second, rel_tol=1e-9):
-            raise ValueError("the shape has equal sides, so it has no long side to turn")
-        along_y = second > first
-    else:
-        raise ValueError(f"a {shape} has no long side to turn")
-    if math.hypot(direction[0], direction[1]) < 1e-9 * math.hypot(*direction):
-        raise ValueError("the direction is perpendicular to the plane of the formula")
-    angle = math.degrees(math.atan2(direction[1], direction[0])) - (90.0 if along_y else 0.0)
-    angle = (angle + 90.0) % 180.0 - 90.0  # a long side has no sense: use (-90, 90]
-    return 90.0 if math.isclose(angle, -90.0) else angle
 
 
 _LABELS = {
@@ -472,7 +407,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
     dimension = int(state["dimension"])
     source: dict[str, Any] = {"dimension": dimension, "units": "mm"}
     if state["source"] == "implicit":
-        f, window = formula_region(state, in_frame=True)
+        f, window = formula_region(state)
         source["implicit"] = {
             "f": f,
             "window": window,
@@ -493,6 +428,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
                 "normal": parse_numbers(state["slice_normal"], 3, "slice normal"),
             }
     names = AXES[:dimension]
+    reference = {state["ref_axis"]: to_metres(state["ref_offset"])} if state["ref_axis"] else {}
     breakpoints = {a: _lengths_to_metres(state[f"bp_{a}"], None, f"fixed lines {a}") for a in names}
     axes: dict[str, Any] = {}
     for item in state["segments"]:
@@ -509,6 +445,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
             "n": None if _optional(state["h"]) else _optional(state["n"]),
             "auto_snap": bool(state["auto_snap"]),
             "breakpoints": {a: v for a, v in breakpoints.items() if v},
+            "reference": reference,
             "axes": axes,
             "refinement": [_zone_lengths(_compact(z), to_metres) for z in state["refinement"]],
         }
@@ -597,6 +534,8 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
             slice_point=", ".join(to_mm(v) for v in source["slice"]["point"]),
             slice_normal=_join(source["slice"]["normal"]),
         )
+    for axis, value in grid["reference"].items():
+        state.update(ref_axis=axis, ref_offset=to_mm(value))
     for axis, values in grid["breakpoints"].items():
         state[f"bp_{axis}"] = ", ".join(to_mm(v) for v in values)
     state["segments"] = [

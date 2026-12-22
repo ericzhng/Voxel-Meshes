@@ -77,8 +77,8 @@ _DISPLAY_KEYS = (
     "show_bbox",
 )
 _FORM_KEYS = (
-    "normal",
-    "direction",
+    "ref_axis",
+    "ref_offset",
     "h",
     "n",
     "auto_snap",
@@ -260,19 +260,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         """Move the camera to see the whole model, keeping the direction."""
         animate(lambda: session.fit_frames(camera))
 
-    def align(camera: dict[str, Any] | None = None) -> None:
-        """Align the frame with the model, then turn to the iso view."""
-        state.error = ""
-        try:
-            session.align_frame()
-        except (OSError, ValueError) as exc:
-            _log.warning("%s", exc)
-            state.error = str(exc)
-            return
-        animate_view("iso", camera)
-
     actions = {
-        "preset": guarded(session.preset),
         "add_segment": guarded(add_segment),
         "add_zone": guarded(
             lambda: session.add_refinement(
@@ -293,7 +281,6 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "save": guarded(session.save),
         "open_project": guarded(lambda: session.open_project(state.project_path)),
         "view": animate_view,
-        "align": align,
         "fit": animate_fit,
         "projection": guarded(session.toggle_projection),
     }
@@ -334,12 +321,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             state.formula_math = to_mathml(f_text)
             if state.formula_shape == "custom" and shape != "custom":
                 # Start the custom formula from the shape that was shown.
-                keep = {
-                    "formula_shape": shape,
-                    "normal": state.normal,
-                    "direction": state.direction,
-                }
-                f, box = formula_region({**values, **keep}, in_frame=True)
+                f, box = formula_region({**values, "formula_shape": shape})
                 state.implicit_f = f
                 for key, value in zip(WINDOW_KEYS, box, strict=True):
                     state[key] = f"{value:.6g}"

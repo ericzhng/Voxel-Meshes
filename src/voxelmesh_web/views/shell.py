@@ -76,10 +76,7 @@ def _view_icon(name: str) -> str:
     return "".join(parts)
 
 
-_PICK_HINTS = (
-    "({set: 'Click or drag to select', normal: 'Click a planar face', "
-    "direction: 'Click near an edge', partition: 'Click a planar face'})[pick_mode]"
-)
+_PICK_HINTS = "({set: 'Click or drag to select', partition: 'Click a planar face'})[pick_mode]"
 
 
 def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:

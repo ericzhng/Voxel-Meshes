@@ -29,7 +29,6 @@ from voxelmesh_web.state import (
     default_state,
     job_from_state,
     mesh_dimension,
-    rotation_to_direction,
     state_from_job,
     to_metres,
     to_mm,
@@ -144,18 +143,9 @@ def test_picking_sets_and_geometry(tmp_path: Path) -> None:
     assert session.state["picked_count"] == 20
 
     front = _camera((1.0, 0.015, 0.01), (0, 0, 1))
-    session.state["pick_mode"] = "normal"
-    session.box_selection([200, 200, 200, 200], front, size)
-    np.testing.assert_allclose([float(v) for v in session.state["normal"].split(",")], [1, 0, 0])
-    # The old direction was parallel to the picked normal and has been replaced.
-    assert session.state["direction"] == "0, 1, 0"
-    session.state.update(normal="0, 0, 1", direction="1, 0, 0", pick_mode="partition")
+    session.state["pick_mode"] = "partition"
     session.box_selection([200, 200, 200, 200], front, size)
     assert float(session.state["bp_e1"]) == pytest.approx(40.0)  # mm
-    session.state["pick_mode"] = "direction"
-    session.box_selection([200, 200, 325, 325], above, size)
-    direction = [abs(float(v)) for v in session.state["direction"].split(",")]
-    np.testing.assert_allclose(direction, [1, 0, 0])
 
 
 def test_project_and_view_ray_agree() -> None:
@@ -274,34 +264,6 @@ def test_scene_reuses_its_actors(tmp_path: Path) -> None:
     session.redraw()
     assert actors["mesh"] is first
     assert first.mapper.dataset.bounds[1] == pytest.approx(0.02)
-
-
-def test_align_frame_follows_a_tilted_box(tmp_path: Path) -> None:
-    box = shapes.box((0, 0, 0), (0.1, 0.06, 0.04))
-    a, b = np.radians(30.0), np.radians(20.0)
-    spin = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
-    tip = np.array([[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]])
-    turn = tip @ spin
-    path = tmp_path / "tilted.stl"
-    write_stl(api.TriSurface.create(box.vertices @ turn.T, box.triangles), path)
-    session = Controller({})
-    # Just above 10 mm: STL stores single precision, so 60 mm may read as 60.000001 mm.
-    session.state.update(file_path=str(path), n="", h="10.1")
-    session.load()
-    session.align_frame()
-    session.apply()
-    assert session.result is not None
-    # The grid now follows the box: its sides are the grid's sides and every cell is full.
-    assert session.result.mesh.grid.shape == (10, 6, 4)
-    assert session.result.mesh.n_cells == 240
-
-
-def test_align_keeps_global_axes_and_rejects_a_sphere() -> None:
-    normal, direction = picking.aligned_axes(shapes.box((0, 0, 0), (0.1, 0.1, 0.1)))
-    np.testing.assert_allclose(normal, [0, 0, 1])
-    np.testing.assert_allclose(direction, [1, 0, 0])
-    with pytest.raises(ValueError, match="flat faces"):
-        picking.aligned_axes(shapes.sphere(0.05))
 
 
 def test_project_reopens_with_settings_view_and_model(tmp_path: Path) -> None:
@@ -1026,96 +988,65 @@ def test_face_choice_is_offered_for_every_cad_file(tmp_path: Path) -> None:
     assert session.state["cad_faces"] == []
 
 
-def test_rotated_ellipse_keeps_its_area_and_aligns_with_its_major_axis() -> None:
+def test_rotated_ellipse_keeps_its_area() -> None:
     state = default_state()
     state.update(source="implicit", dimension=2, formula_shape="ellipse", fp_rot="30")
     geometry = api.load_geometry(job_from_state(state))
     assert isinstance(geometry, api.PolyRegion)
     assert geometry.area() == pytest.approx(np.pi * 0.2 * 0.1, rel=2e-3)
-    _, direction = picking.aligned_axes(geometry)
-    expected = np.array([np.cos(np.radians(30)), np.sin(np.radians(30)), 0.0])
-    assert direction == pytest.approx(expected, abs=1e-2)
-
-
-def test_circle_has_no_direction_to_align_with() -> None:
-    state = default_state()
-    state.update(source="implicit", dimension=2, formula_shape="circle")
-    geometry = api.load_geometry(job_from_state(state))
-    with pytest.raises(ValueError, match="align"):
-        picking.aligned_axes(geometry)
-
-
-def test_align_turns_a_formula_shape_to_the_direction_not_the_frame() -> None:
-    session = Controller({})
-    session.state.update(source="implicit", dimension=2, formula_shape="ellipse")
-    session.scene = Scene()
-    session.load()
-    session.state["direction"] = "1, 1, 0"
-    assert session.state["fp_rot"] == "0"  # typing a direction turns nothing
-    session.align_frame()
-    assert session.state["direction"] == "1, 1, 0"
-    assert float(session.state["fp_rot"]) == pytest.approx(45.0)
-    assert isinstance(session.geometry, api.PolyRegion)
-    major = picking._principal_direction(session.geometry.vertices[session.geometry.segments])
-    assert major == pytest.approx([np.sqrt(0.5), np.sqrt(0.5), 0.0], abs=1e-2)
-    session.view("top")
-    cam = session.scene.camera_state()
-    back = (cam.position - cam.focal) / np.linalg.norm(cam.position - cam.focal)
-    right = np.cross(cam.up, back)
-    on_screen = np.degrees(np.arctan2(major @ cam.up, major @ right))
-    assert on_screen == pytest.approx(45.0, abs=1.0)  # counter-clockwise
-
-
-@pytest.mark.parametrize("shape", ["ellipse", "rectangle", "rounded", "slot"])
-def test_direction_does_not_turn_a_preset_shape(shape: str) -> None:
-    state = default_state()
-    state.update(source="implicit", dimension=2, formula_shape=shape, fp_rot="20")
-    before = api.load_geometry(job_from_state(state))
-    state.update(direction="1, 1, 0")
-    after = api.load_geometry(job_from_state(state))
-    assert isinstance(before, api.PolyRegion)
-    assert isinstance(after, api.PolyRegion)
-    assert after.area() == pytest.approx(before.area(), rel=2e-3)
     np.testing.assert_allclose(
-        np.ptp(after.vertices, axis=0), np.ptp(before.vertices, axis=0), atol=1e-3
-    )
-    np.testing.assert_allclose(after.vertices.mean(axis=0), before.vertices.mean(axis=0), atol=1e-4)
-
-
-@pytest.mark.parametrize(
-    ("shape", "params", "direction", "angle"),
-    [
-        ("ellipse", {"fp_a": "200", "fp_b": "100"}, (0, 1, 0), 90.0),
-        ("ellipse", {"fp_a": "100", "fp_b": "200"}, (0, 1, 0), 0.0),
-        ("ellipse", {"fp_a": "100", "fp_b": "200"}, (1, 0, 0), 90.0),
-        ("rectangle", {"fp_w": "400", "fp_h": "200"}, (-1, 1, 0), -45.0),
-        ("slot", {"fp_l": "400", "fp_w": "100"}, (1, 1, 5), 45.0),
-    ],
-)
-def test_rotation_to_direction(
-    shape: str, params: dict[str, str], direction: tuple[float, float, float], angle: float
-) -> None:
-    state = default_state()
-    state.update(formula_shape=shape, **params)
-    assert rotation_to_direction(state, direction) == pytest.approx(angle)
-
-
-@pytest.mark.parametrize(
-    ("shape", "direction"),
-    [("circle", (1, 0, 0)), ("ring", (1, 0, 0)), ("ellipse", (0, 0, 1))],
-)
-def test_rotation_to_direction_rejects_shapes_without_a_long_side(
-    shape: str, direction: tuple[float, float, float]
-) -> None:
-    state = default_state()
-    state.update(formula_shape=shape, fp_a="100", fp_b="100")
-    with pytest.raises(ValueError, match=r"long side|perpendicular|equal"):
-        rotation_to_direction(state, direction)
+        np.ptp(geometry.vertices, axis=0)[:2], [0.36055, 0.26458], rtol=2e-3
+    )  # extent of an ellipse a=200, b=100 turned by 30 degrees
 
 
 def test_formula_job_is_built_from_a_trame_state() -> None:
     # trame's State has no ``in``: the job must be built with plain item access only.
     server, _ = create_server("voxelmesh-test")
-    server.state.update({"source": "implicit", "dimension": 2, "direction": "1, 1, 0"})
+    server.state.update({"source": "implicit", "dimension": 2, "ref_axis": "x", "ref_offset": "5"})
     job = job_from_state(server.state)
     assert job.input.implicit is not None
+    assert job.grid.reference == {"x": pytest.approx(0.005)}
+
+
+def test_reference_line_is_a_grid_line_and_nothing_rotates() -> None:
+    session = Controller({})
+    session.state.update(
+        source="implicit",
+        dimension=2,
+        formula_shape="ellipse",
+        h="10",
+        ref_axis="y",
+        ref_offset="-130",
+    )
+    session.scene = Scene()
+    session.load()
+    session.apply()
+    assert session.result is not None
+    nodes = session.result.mesh.grid.nodes
+    assert nodes[1][0] == pytest.approx(-0.13)  # the grid reaches a line below the ellipse
+    assert nodes[0][0] == pytest.approx(-0.2)
+    np.testing.assert_allclose(session.result.mesh.frame.axes, np.eye(3))
+    assert any(np.isclose(nodes[1], -0.13))
+    session.state["ref_offset"] = "17"
+    session.apply()
+    assert session.result is not None
+    assert np.min(np.abs(session.result.mesh.grid.nodes[1] - 0.017)) < 1e-12
+
+
+def test_reference_is_drawn_as_a_virtual_line() -> None:
+    session = Controller({})
+    session.state.update(source="implicit", dimension=2, h="10", ref_axis="x", ref_offset="50")
+    session.scene = Scene()
+    session.load()
+    actor = session.scene.plotter.renderer.actors["reference2_0"]
+    points = actor.mapper.dataset.points
+    np.testing.assert_allclose(points[:, 0], 0.05)
+    assert points[:, 1].min() < -0.09 < 0.09 < points[:, 1].max()
+
+
+def test_reference_normal_to_the_mesh_plane_is_reported() -> None:
+    session = Controller({})
+    session.state.update(source="implicit", dimension=2, h="10", ref_axis="z")
+    with pytest.raises(ValueError, match="not along a grid axis"):
+        session.load()
+    assert session.geometry is not None  # the model is there, only the grid cannot be made
