@@ -305,6 +305,18 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_settings(**_: Any) -> None:
         session.check_unsaved()
 
+    @state.change("slice_axis")
+    def on_slice_axis(**_: Any) -> None:
+        session.guard(session.set_slice_axis)
+
+    @state.change("slice_pos")
+    def on_slice_position(**_: Any) -> None:
+        session.guard(session.set_slice_position)
+
+    @state.change("slice_enabled")
+    def on_slice_enabled(**_: Any) -> None:
+        session.guard(session.centre_slice)
+
     @state.change("source", "model_dim", "slice_enabled")
     def on_model_kind(**_: Any) -> None:
         state.dimension = mesh_dimension(state.source, state.model_dim, state.slice_enabled)

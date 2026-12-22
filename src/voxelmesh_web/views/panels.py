@@ -200,8 +200,29 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 _heading("Plane cut")
                 _check("slice_enabled", "Mesh a plane cut of this model (2D)")
                 with html.Div(v_if="slice_enabled", classes="mt-2"):
-                    _field("slice_point", "Point on the plane (mm)")
-                    _field("slice_normal", "Plane normal")
+                    _select(
+                        "slice_axis",
+                        "Cut plane",
+                        _options(
+                            ("YZ plane (normal x)", "x"),
+                            ("ZX plane (normal y)", "y"),
+                            ("XY plane (normal z)", "z"),
+                            ("Custom normal", "custom"),
+                        ),
+                    )
+                    _field("slice_normal", "Plane normal", v_if="slice_axis === 'custom'")
+                    html.Div("Position along the normal", classes="text-body-2 mt-3")
+                    v3.VSlider(
+                        v_model=("slice_pos",),
+                        min=1,
+                        max=99,
+                        step=1,
+                        density="compact",
+                        hide_details=True,
+                        thumb_label=True,
+                    )
+                    _note("{{ slice_info }}", v_if="slice_info")
+                    _field("slice_point", "Point on the plane (mm)", v_if="slice_axis === 'custom'")
             with html.Div(v_if="model_dim === 2"):
                 _heading("Face")
                 _field("cad_face", "Face number", "Only needed if the file has several faces")

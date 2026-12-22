@@ -886,3 +886,55 @@ def test_overlay_of_a_smooth_body_falls_back_to_a_faint_wireframe(tmp_path: Path
     assert actors["outline_net"].visibility
     assert actors["outline_net"].mapper.dataset.n_cells > 100
     assert "outline" not in actors or not actors["outline"].visibility
+
+
+def _box_session(tmp_path: Path) -> Controller:
+    path = tmp_path / "box.stl"
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), path)  # sits on the origin, in mm
+    session = Controller({}, Scene())
+    session.state.update(file_path=str(path), n="", h="10")
+    session.load()
+    return session
+
+
+def test_plane_cut_starts_in_the_middle_of_the_model(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    session.state.update(slice_enabled=True, dimension=2)
+    session.centre_slice()  # what enabling the cut does
+    session.load()
+    assert isinstance(session.geometry, PolyRegion)
+    assert session.state["slice_point"] == "0, 0, 10"
+    assert session.state["slice_pos"] == 50
+    assert session.state["slice_axis"] == "z"
+    # The section of a 40 x 30 box across z is its 40 x 30 rectangle.
+    low, high = session.geometry.vertices.min(axis=0), session.geometry.vertices.max(axis=0)
+    np.testing.assert_allclose(high - low, [0.04, 0.03, 0], atol=1e-9)
+
+
+def test_plane_cut_axis_and_slider_move_the_plane(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    session.state.update(slice_enabled=True, dimension=2)
+    session.centre_slice()
+    session.state["slice_axis"] = "x"
+    session.set_slice_axis()
+    assert session.state["slice_normal"] == "1, 0, 0"
+    assert session.state["slice_point"] == "20, 0, 0"  # the middle of 0 to 40 mm
+    assert session.state["direction"] == "0, 1, 0"  # e1 had to leave the new normal
+    session.state["slice_pos"] = 25
+    session.set_slice_position()
+    assert session.state["slice_point"] == "10, 0, 0"
+    session.load()
+    assert isinstance(session.geometry, PolyRegion)
+    assert session.state["slice_pos"] == 25.0
+
+
+def test_plane_cut_outside_the_model_says_where_the_model_is(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    session.state.update(slice_enabled=True, dimension=2, slice_point="0, 0, 0")  # on the bottom
+    with pytest.raises(ValueError, match=r"spans 0 to 20 mm and the plane is at 0 mm"):
+        session.load()
+    assert session.state["slice_pos"] == 0.0
+    assert "20 mm" in session.state["slice_info"]
+    # The slider showing the plane that is already set must not move it.
+    session.set_slice_position()
+    assert session.state["slice_point"] == "0, 0, 0"

@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 import yaml
+from numpy.typing import NDArray
 
 from voxelmesh import api
 from voxelmesh_web import picking, project
@@ -264,7 +265,8 @@ class Controller:
             return self.geometry
         if self.state["source"] != "file" or not str(self.state["file_path"]).strip():
             return None
-        key = self._geometry_key()
+        s = self.state
+        key = (s["file_path"], s["chord_tolerance"], s["scale_x"], s["scale_y"], s["scale_z"])
         if self._tessellation is None or self._tessellation[0] != key:
             spec = job_from_state(self.state).input
             assert spec.path is not None
@@ -331,8 +333,13 @@ class Controller:
     def load(self) -> None:
         """Load and check the geometry of the current input settings."""
         job = job_from_state(self.state)
-        geometry = api.load_geometry(job, check=False)
+        try:
+            geometry = api.load_geometry(job, check=False)
+        except ValueError:
+            self.sync_slice()  # show where the plane is, so it can be moved onto the body
+            raise
         self.geometry, self.result = geometry, None
+        self.sync_slice()
         self._loaded = self._geometry_key()
         self._picked = np.empty((0, 3))
         points = geometry.vertices
@@ -355,6 +362,100 @@ class Controller:
         self.state["stats"] = []
         self.preview_grid()
         self.redraw(reset_camera=True)
+
+    # -- plane cut -------------------------------------------------------------------------
+    def _slice_normal(self) -> NDArray[np.float64]:
+        normal = np.array(parse_numbers(self.state["slice_normal"], 3, "slice normal"))
+        length = float(np.linalg.norm(normal))
+        if not np.isfinite(length) or length == 0.0:
+            raise ValueError("slice normal: expected a non-zero vector")
+        return normal / length
+
+    def _slice_span(self, normal: NDArray[np.float64]) -> tuple[float, float] | None:
+        """Range (m) of the model along ``normal``; ``None`` without a model file."""
+        surface = self._tessellated()
+        if surface is None:
+            return None
+        along = surface.vertices @ normal
+        return float(along.min()), float(along.max())
+
+    def _put_slice_plane(self, normal: NDArray[np.float64], offset: float) -> None:
+        point = normal * offset
+        self.state["slice_normal"] = ", ".join(f"{v:.9g}" for v in normal.round(12) + 0.0)
+        self.state["slice_point"] = ", ".join(to_mm(v) for v in point.round(12) + 0.0)
+        # The mesh direction must lie in the plane: turn it if the plane has become normal to it.
+        direction = np.array(parse_numbers(self.state["direction"], 3, "direction"))
+        if np.linalg.norm(np.cross(normal, direction)) < 1e-6 * np.linalg.norm(direction):
+            other = np.eye(3)[int(np.argmin(np.abs(normal)))]
+            self.state["direction"] = ", ".join(f"{v:.9g}" for v in other)
+
+    def sync_slice(self) -> None:
+        """Show the plane cut as a position along its normal within the model's extent."""
+        if not self.state["slice_enabled"] or self.state["source"] != "file":
+            return
+        try:
+            normal = self._slice_normal()
+            point = np.array(parse_numbers(self.state["slice_point"], 3, "slice point")) * 1e-3
+            span = self._slice_span(normal)
+        except (OSError, ValueError):
+            return  # half-typed values; the next valid edit syncs
+        if span is None:
+            return
+        low, high = span
+        offset = float(point @ normal)
+        axes = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}
+        axis = next(
+            (k for k, v in axes.items() if np.allclose(np.abs(normal), v, atol=1e-9)), "custom"
+        )
+        self.state["slice_axis"] = axis
+        fraction = (offset - low) / (high - low) if high > low else 0.5
+        self.state["slice_pos"] = round(100.0 * min(max(fraction, 0.0), 1.0), 1)
+        self.state["slice_info"] = (
+            f"Plane at {offset * 1e3:.4g} mm; the model spans {low * 1e3:.4g} to "
+            f"{high * 1e3:.4g} mm along the normal."
+        )
+
+    def set_slice_axis(self) -> None:
+        """Turn the cutting plane to a coordinate plane, keeping its relative position."""
+        axis = str(self.state["slice_axis"])
+        unit = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}.get(axis)
+        if unit is None:
+            return
+        old = self._slice_normal()
+        target = np.array(unit)
+        if np.allclose(old, target, atol=1e-9):
+            return
+        before = self._slice_span(old)
+        point = np.array(parse_numbers(self.state["slice_point"], 3, "slice point")) * 1e-3
+        fraction = 0.5
+        if before is not None and before[1] > before[0]:
+            fraction = (float(point @ old) - before[0]) / (before[1] - before[0])
+        self._move_slice(target, min(max(fraction, 0.0), 1.0))
+
+    def _move_slice(self, normal: NDArray[np.float64], fraction: float) -> None:
+        span = self._slice_span(normal)
+        if span is None:
+            return
+        self._put_slice_plane(normal, span[0] + fraction * (span[1] - span[0]))
+        self.sync_slice()
+
+    def set_slice_position(self) -> None:
+        """Move the cutting plane along its normal to the slider position (percent)."""
+        normal = self._slice_normal()
+        wanted = float(self.state["slice_pos"]) / 100.0
+        point = np.array(parse_numbers(self.state["slice_point"], 3, "slice point")) * 1e-3
+        span = self._slice_span(normal)
+        if span is None or span[1] <= span[0]:
+            return
+        shown = min(max((float(point @ normal) - span[0]) / (span[1] - span[0]), 0.0), 1.0)
+        if abs(shown - wanted) < 2e-3:
+            return  # the slider only shows the plane that is already set
+        self._move_slice(normal, wanted)
+
+    def centre_slice(self) -> None:
+        """Put a freshly enabled cut through the middle of the model."""
+        if self.state["slice_enabled"] and self.state["slice_point"].strip() in ("0, 0, 0", ""):
+            self._move_slice(self._slice_normal(), 0.5)
 
     def check_watertight(self) -> None:
         """Check that a 3D model is closed and consistently oriented.

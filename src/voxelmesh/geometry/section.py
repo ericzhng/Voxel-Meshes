@@ -86,7 +86,12 @@ def slice_surface(
     f = surface.triangles
     cut = np.flatnonzero(above[f].any(axis=1) & ~above[f].all(axis=1))
     if not len(cut):
-        raise ValueError("the slice plane does not cut the body")
+        along = surface.vertices @ unit
+        raise ValueError(
+            "the slice plane does not cut the body: along the normal the body spans "
+            f"{along.min() * 1e3:.4g} to {along.max() * 1e3:.4g} mm "
+            f"and the plane is at {float(np.dot(point, unit)) * 1e3:.4g} mm"
+        )
     pairs = np.stack([f[cut][:, [0, 1]], f[cut][:, [1, 2]], f[cut][:, [2, 0]]], axis=1)
     crossing = above[pairs[..., 0]] != above[pairs[..., 1]]
     ends = np.sort(pairs[crossing].reshape(len(cut), 2, 2), axis=2)
