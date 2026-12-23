@@ -85,8 +85,9 @@ def ray_hits(
     active = np.flatnonzero(count)
     fast = compiled.kernels()
     if fast is not None:
-        found: tuple[NDArray[np.int64], NDArray[np.float64], NDArray[np.int64]]
-        found = fast.ray_hits(vertices, triangles, y, z, active, j0, nj, k0, nk)
+        found: tuple[NDArray[np.int64], NDArray[np.float64], NDArray[np.int64]] = fast.ray_hits(
+            vertices, triangles, y, z, active, j0, nj, k0, nk
+        )
         return found
     ids: list[NDArray[np.int64]] = [np.empty(0, np.int64)]
     xs: list[NDArray[np.float64]] = [np.empty(0, np.float64)]
