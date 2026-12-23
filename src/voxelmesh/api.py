@@ -9,6 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 from voxelmesh.config import MeshJob, job_from_dict, job_to_dict, load_job, save_job
+from voxelmesh.examples import EXAMPLES, Example, write_example
 from voxelmesh.export import read_cgns, read_fields
 from voxelmesh.frame import Frame
 from voxelmesh.geometry.features import snap_coordinates
@@ -43,6 +44,8 @@ from voxelmesh.voxelize.thickness import ThinWalls, thin_walls
 __all__ = [
     "CAD_SUFFIXES",
     "CELL_BUDGET",
+    "EXAMPLES",
+    "Example",
     "Frame",
     "Geometry",
     "MeshJob",
@@ -82,4 +85,5 @@ __all__ = [
     "thin_cells",
     "thin_walls",
     "update_sets",
+    "write_example",
 ]

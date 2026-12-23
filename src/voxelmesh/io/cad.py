@@ -33,7 +33,7 @@ _LOCK = threading.Lock()
 
 
 @contextmanager
-def _session() -> Iterator[Any]:
+def gmsh_session() -> Iterator[Any]:
     """A private, quiet gmsh model."""
     import gmsh
 
@@ -234,7 +234,7 @@ def read_cad(
         ValueError: If the file cannot be read or has no surfaces.
     """
     path = Path(path)
-    with _session() as gmsh:
+    with gmsh_session() as gmsh:
         scale = _import(gmsh, path, units, chord_tolerance)
         if not gmsh.model.getEntities(3):
             # Loose faces (common with IGES): sew them into solids.
@@ -310,7 +310,7 @@ def cad_has_solids(path: Path | str, units: str = "mm") -> bool:
     Raises:
         ValueError: If the file cannot be read or has no surfaces.
     """
-    with _session() as gmsh:
+    with gmsh_session() as gmsh:
         _import(gmsh, Path(path), units, None)
         if not gmsh.model.getEntities(3):
             gmsh.model.occ.healShapes(sewFaces=True, makeSolids=True)
@@ -342,7 +342,7 @@ def read_cad_face(
         ValueError: If the face does not exist, or the faces do not lie in one plane.
     """
     path = Path(path)
-    with _session() as gmsh:
+    with gmsh_session() as gmsh:
         # Only its curves shape a flat region, so they may be cut much finer than a solid.
         scale = _import(gmsh, path, units, chord_tolerance, finest=4096)
         gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
@@ -418,6 +418,6 @@ def read_cad_face(
 
 def cad_face_ids(path: Path | str) -> list[int]:
     """Face ids of a CAD file."""
-    with _session() as gmsh:
+    with gmsh_session() as gmsh:
         _import(gmsh, Path(path), "mm", None)
         return [int(tag) for _, tag in gmsh.model.getEntities(2)]
