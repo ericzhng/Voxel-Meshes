@@ -2,10 +2,11 @@
 
 Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patches and CGNS export.
 
-> **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) are implemented and the local
-> gate is green (ruff, mypy `--strict`, 172 tests). CI is configured but has never run (the
-> repository has no remote), so Python 3.11/3.13, Linux and macOS are unverified. Deviations from
-> the plan are listed in [PLAN.md §10](docs/PLAN.md#10-implementation-notes-2026-12-19).
+> **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) are implemented; the work from
+> M10 on is described in [docs/ROADMAP.md](docs/ROADMAP.md). The local gate (ruff, mypy `--strict`,
+> pytest) is green. CI runs on GitHub for Linux, Windows and macOS with Python 3.11 and 3.13.
+> Deviations from the plan are listed in
+> [PLAN.md §10](docs/PLAN.md#10-implementation-notes-2026-12-19).
 
 ## Features
 

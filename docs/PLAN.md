@@ -1,8 +1,7 @@
 # Voxel Meshes: Implementation Plan
 
 Status: M0 to M9 implemented on 2026-12-19 and reviewed against this plan on 2026-12-21: the
-local gate is green (ruff, mypy --strict, 172 tests). CI has not run yet. Open items and
-deviations are in §10. Python first;
+local gate is green (ruff, mypy --strict, pytest). Open items and deviations are in §10. Python first;
 performance-critical kernels designed for a later C++ port ([KERNELS.md](KERNELS.md)). This file
 is the single plan of record; the milestones after M9 are detailed in
 [ROADMAP.md](ROADMAP.md).
@@ -566,5 +565,10 @@ Open items:
   face patches inside the box ("not boundary elements", expected for a masked structured grid);
   custom field names; missing dimensional exponents; no family name on the zone; and a zero Z
   range in 2D.
-- CI has not run (the repository has no remote), so Python 3.11/3.13, Linux and macOS are
-  unverified.
+- CI first ran on GitHub on 2026-12-22 and failed in the type check: it installs newer numpy and
+  vtk stubs than `env_api` has. With pyvista 0.49 the web view also failed to update some actors.
+  Both are fixed (2026-12-23) and were checked here with CI's package versions on Windows; CI has
+  not yet run with the fixes. The macOS jobs got no runner from GitHub.
+- CGNS compression (`output.compression: gzip`) is off by default. `cgnscheck`, our reader and
+  VTK read the files, but VTK opens a chunked file, compressed or not, 15 to 30 times more
+  slowly than a contiguous one.
