@@ -133,6 +133,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             "move_controls": _MOVE_CONTROLS,
             "select_controls": _SELECT_CONTROLS,
             "scale_lock": False,
+            "grid_section": "preview",  # the open section of the Grid form
+            "line_how": "value",  # fix lines by typing a position or by picking
             "seg_type": "uniform",
             "seg_n": "",
             "seg_h": "",

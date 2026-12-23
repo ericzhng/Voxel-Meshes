@@ -354,5 +354,7 @@ def test_the_page_has_no_broken_attributes() -> None:
     server, _ = create_server("voxelmesh-gridlines")
     layout = str(server.state["trame__template_main"])
     assert "Pick in the view" in layout
-    assert "Between grid lines" in layout
+    assert "Between lines" in layout
+    # The list of fixed lines belongs to the Grid form, above the Refinement one.
+    assert layout.index("row in line_rows") < layout.index("Refine near")
     assert "dimension >= 3 ? [{title:" in layout

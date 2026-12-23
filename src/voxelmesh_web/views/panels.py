@@ -89,6 +89,32 @@ def _pick(label: str, mode: str, **extra: Any) -> None:
 
 
 @contextmanager
+def _row(**extra: Any) -> Iterator[None]:
+    """Controls side by side; wrap each in :func:`_cell`."""
+    with html.Div(classes="d-flex align-start", style="gap:8px", **extra):
+        yield
+
+
+@contextmanager
+def _cell(**extra: Any) -> Iterator[None]:
+    with html.Div(style="flex:1;min-width:0", **extra):
+        yield
+
+
+@contextmanager
+def _section(value: str, title: str, summary: str = "") -> Iterator[None]:
+    """A foldable part of a form; ``summary`` is a JavaScript expression shown when folded."""
+    with v3.VExpansionPanel(value=value):
+        with v3.VExpansionPanelTitle(classes="px-3 py-2", style="min-height:40px"):
+            html.Span(title, classes="text-body-2 font-weight-medium")
+            v3.VSpacer()
+            if summary:
+                html.Span("{{ " + summary + " }}", classes="text-caption text-medium-emphasis mr-2")
+        with v3.VExpansionPanelText():
+            yield
+
+
+@contextmanager
 def _advanced(title: str = "Advanced") -> Iterator[None]:
     with (
         v3.VExpansionPanels(variant="accordion", flat=True, classes="mb-3 border rounded"),
@@ -384,121 +410,152 @@ _PICK_KINDS_3D = (
 _PICK_KINDS_2D = "[{title:'Hole or edge',value:'face'},{title:'Point',value:'point'}]"
 
 
+# Written as JavaScript with single quotes, so that they can sit in an HTML attribute.
+_FIXED_COUNT = "line_rows.reduce((n, row) => n + row.lines.length, 0) + ' of your own'"
+
+
 def _fixed_lines(actions: dict[str, Callable[..., Any]]) -> None:
-    """The list of grid planes (lines in 2D) that cell faces must lie on, and how to add one."""
-    _heading("Fixed grid planes", v_if="dimension >= 3")
-    _heading("Fixed grid lines", v_if="dimension < 3")
-    _note(
-        "Cell faces lie exactly on these. Positions are measured from the start of the model "
-        "along each mesh axis."
+    """The grid planes (lines in 2D) that cell faces must lie on, and how to add one."""
+    html.Div(
+        "Cells end exactly on these. Positions are from the model's start.",
+        classes="text-caption text-medium-emphasis mb-2",
     )
     _note("Load a model first.", v_if="!line_rows.length")
-    with html.Div(v_for="row in line_rows", key="row.axis", classes="mb-3"):
-        html.Div("{{ row.title }}", classes="text-body-2 font-weight-medium")
-        with html.Div(v_for="line in row.lines", key="line.index"):
-            with html.Div(classes="d-flex align-center", style="gap:8px"):
-                html.Div(
-                    style=(
-                        f"width:10px;height:10px;border-radius:50%;background:{LINE_COLORS['user']}"
+    with html.Div(v_if="line_rows.length", classes="mb-3"):
+        with v3.VBtnToggle(
+            v_model=("line_how",),
+            mandatory=True,
+            density="compact",
+            variant="outlined",
+            color="primary",
+            divided=True,
+            classes="d-flex mb-3",
+            update_modelValue="pick_mode = ''",
+        ):
+            v3.VBtn("Type a position", value="value", size="small", style="flex:1")
+            v3.VBtn("Pick on model", value="pick", size="small", style="flex:1")
+        with html.Div(v_if="line_how === 'value'"):
+            with _row():
+                with html.Div(style="width:92px"):
+                    v3.VSelect(
+                        v_model=("line_axis",),
+                        label="Axis",
+                        items=("line_rows.map((row) => row.axis)",),
+                        hide_details=True,
+                        **_DENSE,
                     )
-                )
-                html.Div("{{ line.text }}", classes="text-body-2", style="flex:1")
-                v3.VBtn(
-                    icon="mdi-close",
-                    size="x-small",
-                    variant="text",
-                    title="Remove",
-                    click=(actions["remove_line"], "[row.axis, line.index]"),
-                )
-            html.Div(
-                "{{ line.warning }}",
-                v_if="line.warning",
-                classes="text-caption text-warning",
-                style="margin-left:18px",
+                with _cell():
+                    _select(
+                        "line_mode",
+                        "Place",
+                        _options(
+                            ("Distance", "distance"),
+                            ("Percent", "percent"),
+                            ("Middle", "middle"),
+                            ("Divide", "divide"),
+                        ),
+                    )
+            with _row():
+                with _cell(v_if="line_mode !== 'middle'"):
+                    _field("line_value", "Distance", v_if="line_mode === 'distance'", suffix="mm")
+                    _field("line_value", "Percentage", v_if="line_mode === 'percent'", suffix="%")
+                    _field("line_value", "Number of parts", v_if="line_mode === 'divide'")
+                _button("Add", actions["add_line"], primary=True, style="margin-top:6px")
+        with html.Div(v_if="line_how === 'pick'"):
+            v3.VSelect(
+                v_model=("line_pick_kind",),
+                label="What to pick",
+                items=(f"dimension >= 3 ? {_PICK_KINDS_3D} : {_PICK_KINDS_2D}",),
+                hide_details=True,
+                **_DENSE,
             )
-        with html.Div(v_if="row.auto", classes="d-flex align-start", style="gap:8px"):
-            html.Div(
-                style=(
-                    "flex:none;width:10px;height:10px;margin-top:4px;border-radius:50%;"
-                    f"border:2px solid {LINE_COLORS['auto']}"
-                )
+            _select(
+                "line_pick_parts",
+                "For a round feature, fix",
+                _options(
+                    ("Centre and edges", "both"),
+                    ("Centre only", "centre"),
+                    ("Edges only", "edges"),
+                ),
+                v_if="line_pick_kind !== 'point'",
             )
-            html.Div("{{ row.auto }}", classes="text-caption text-medium-emphasis")
-    with html.Div(v_if="line_rows.length"):
-        v3.VSelect(
-            v_model=("line_axis",),
-            label="Axis",
-            items=("line_rows.map((row) => row.axis)",),
-            hide_details=True,
-            **_DENSE,
+            _pick("Pick in the view", "partition")
+    with html.Div(v_for="row in line_rows", key="row.axis", classes="mb-2"):
+        html.Div("{{ row.title }}", classes="text-caption font-weight-bold")
+        with html.Div(v_if="row.lines.length", classes="d-flex flex-wrap", style="gap:4px"):
+            v3.VChip(
+                "{{ line.text }}",
+                v_for="line in row.lines",
+                key="line.index",
+                size="small",
+                variant="tonal",
+                color=(f"line.warning ? 'warning' : '{LINE_COLORS['user']}'",),
+                closable=True,
+                click_close=(actions["remove_line"], "[row.axis, line.index]"),
+            )
+        html.Div(
+            "{{ line.text }}: {{ line.warning }}",
+            v_for="line in row.lines.filter((item) => item.warning)",
+            key="'w' + line.index",
+            classes="text-caption text-warning",
         )
-        _select(
-            "line_mode",
-            "Place it",
-            _options(
-                ("At a distance from the start", "distance"),
-                ("At a percentage of the length", "percent"),
-                ("In the middle", "middle"),
-                ("Dividing into equal parts", "divide"),
-            ),
-        )
-        _field("line_value", "Distance", v_if="line_mode === 'distance'", suffix="mm")
-        _field("line_value", "Percentage", v_if="line_mode === 'percent'", suffix="%")
-        _field("line_value", "Number of parts", v_if="line_mode === 'divide'")
-        _button("Add", actions["add_line"], primary=True)
-        _heading("Or pick on the model")
-        v3.VSelect(
-            v_model=("line_pick_kind",),
-            label="What to pick",
-            items=(f"dimension >= 3 ? {_PICK_KINDS_3D} : {_PICK_KINDS_2D}",),
-            hide_details=True,
-            **_DENSE,
-        )
-        _select(
-            "line_pick_parts",
-            "For a round feature, fix",
-            _options(
-                ("Centre and edges", "both"), ("Centre only", "centre"), ("Edges only", "edges")
-            ),
-            v_if="line_pick_kind !== 'point'",
-        )
-        _pick("Pick in the view", "partition")
+        html.Div("{{ row.auto }}", v_if="row.auto", classes="text-caption text-medium-emphasis")
 
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _field("n", "Cells along the longest side", "Ignored when a cell size is given")
-    _field("h", "Cell size", suffix="mm")
+    with _row():
+        with _cell():
+            _field("h", "Cell size", suffix="mm")
+        with _cell():
+            _field("n", "or cell count", title="Cells along the longest side, if no size is given")
     _check("auto_snap", "Align grid lines with flat CAD faces")
-    html.Div("{{ estimate }}", classes="text-body-2 font-weight-medium my-2")
-    html.Div(v_html=("plot_svg",))
-    _fixed_lines(actions)
+    with v3.VExpansionPanels(
+        v_model=("grid_section",), variant="accordion", flat=True, classes="mt-2 border rounded"
+    ):
+        with _section("preview", "Cell sizes", "estimate.split(' in ')[0]"):
+            html.Div(
+                "{{ estimate }}",
+                v_if="estimate.includes('above')",
+                classes="text-caption text-warning mb-1",
+            )
+            html.Div(v_html=("plot_svg",))
+        with (
+            _section("lines", "Fixed planes and lines", _FIXED_COUNT),
+        ):
+            _fixed_lines(actions)
 
 
 def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _note(
-        "Give a region of an axis its own spacing. It stays there when grid lines are added, "
-        "and its two ends become grid lines."
+    html.Div(
+        "{{ row.text }} ({{ row.warning }})",
+        v_for="(row, i) in segment_rows.filter((item) => item.warning)",
+        key="i",
+        classes="text-caption text-warning mb-2",
     )
     html.Div(
-        "{{ row.text }}{{ row.warning ? ' (' + row.warning + ')' : '' }}",
-        v_for="(row, i) in segment_rows",
-        key="i",
-        classes="text-body-2 mb-1",
+        "Give a region its own spacing. Its ends become grid lines.",
+        classes="text-caption text-medium-emphasis mb-3",
     )
-    _select("seg_axis", "Axis", list(_AXES))
-    v3.VSelect(
-        v_model=("seg_region",),
-        label="Between grid lines",
-        items=("(line_rows.find((row) => row.axis === seg_axis) || {regions: []}).regions",),
-        hide_details=True,
-        **_DENSE,
-    )
-    with html.Div(classes="mt-2"):
-        _pick("Pick in the view", "region", disabled=("!line_rows.length",))
-    with html.Div(classes="d-flex", style="gap:8px"):
-        _field("seg_from", "From", suffix="mm")
-        _field("seg_to", "To", suffix="mm")
-    _note("Measured from the start of the model. Leave blank for its start or end.")
+    with _row():
+        with html.Div(style="width:92px"):
+            _select("seg_axis", "Axis", list(_AXES))
+        with _cell():
+            v3.VSelect(
+                v_model=("seg_region",),
+                label="Between lines",
+                items=(
+                    "(line_rows.find((row) => row.axis === seg_axis) || {regions: []}).regions",
+                ),
+                hide_details=True,
+                **_DENSE,
+            )
+    with _row():
+        with _cell():
+            _field("seg_from", "From", suffix="mm", placeholder="start")
+        with _cell():
+            _field("seg_to", "To", suffix="mm", placeholder="end")
+    _pick("Pick in the view", "region", disabled=("!line_rows.length",))
+    html.Div(classes="mb-2")
     _select(
         "seg_type",
         "Spacing",
@@ -508,17 +565,24 @@ def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
             ("Size formula h(s)", "size_function"),
         ),
     )
-    _field("seg_n", "Number of cells")
-    _field("seg_h", "Cell size", v_if="seg_type === 'uniform'", suffix="mm")
-    _field("seg_start", "First cell size", v_if="seg_type === 'end_spacing'", suffix="mm")
-    _field("seg_end", "Last cell size", v_if="seg_type === 'end_spacing'", suffix="mm")
-    _field("seg_expr", "Relative size h(s), s from 0 to 1", v_if="seg_type === 'size_function'")
-    _field(
-        "seg_href",
-        "Size where h(s) = 1",
-        v_if="seg_type === 'size_function'",
-        suffix="mm",
-    )
+    with _row(v_if="seg_type === 'uniform'"):
+        with _cell():
+            _field("seg_h", "Cell size", suffix="mm")
+        with _cell():
+            _field("seg_n", "or cell count")
+    with _row(v_if="seg_type === 'end_spacing'"):
+        with _cell():
+            _field("seg_start", "First cell", suffix="mm")
+        with _cell():
+            _field("seg_end", "Last cell", suffix="mm")
+    with html.Div(v_if="seg_type === 'size_function'"):
+        _field("seg_expr", "h(s), s from 0 to 1")
+        with _row():
+            with _cell():
+                _field("seg_href", "Size at h = 1", suffix="mm")
+            with _cell():
+                _field("seg_n", "or cell count")
+    _field("seg_n", "Number of cells (optional)", v_if="seg_type === 'end_spacing'")
     _button("Add region", actions["add_segment"], primary=True)
 
 
@@ -531,8 +595,11 @@ def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
     )
     _field("zone_value", "Where", "Plane {axis: e1, coordinate: 0}; faces [3, 4]")
     _field("zone_h_min", "Smallest cell size", suffix="mm")
-    _field("zone_d_min", "Keep it up to distance", suffix="mm")
-    _field("zone_d_max", "Back to normal at distance", suffix="mm")
+    with _row():
+        with _cell():
+            _field("zone_d_min", "Keep up to", suffix="mm")
+        with _cell():
+            _field("zone_d_max", "Normal from", suffix="mm")
     _button("Add zone", actions["add_zone"], primary=True)
 
 
