@@ -1,7 +1,8 @@
 # Voxel Meshes: Implementation Plan
 
 Status: M0 to M9 implemented on 2026-12-19 and reviewed against this plan on 2026-12-21: the
-local gate is green (ruff, mypy --strict, pytest). Open items and deviations are in §10. Python first;
+local gate is green (ruff, mypy --strict, pytest). M10 to M12 followed on 2026-12-23. Open items
+and deviations are in §10. Python first;
 performance-critical kernels designed for a later C++ port ([KERNELS.md](KERNELS.md)). This file
 is the single plan of record; the milestones after M9 are detailed in
 [ROADMAP.md](ROADMAP.md).
@@ -379,6 +380,28 @@ Reported in the CLI, the UI and the project file:
 - Cell size min/max per axis, maximum aspect ratio, and maximum neighbour size ratio (grading).
 - Topology: connected components (face-based).
 
+### 3.9 Materials (M12)
+
+A model with several bodies gives every kept cell a material number, from 1 (`MaterialID`, 0 in
+void cells).
+
+- **Bodies:** each solid of a CAD file and each 3MF build item is a closed surface of its own.
+  A shared CAD face is meshed once, so the faces of each solid are re-wound by their shared edges.
+  Many STEP files hold one copy of a touching face per solid; both ways work. In 2D the bodies are
+  the plane cuts of the solids, or the faces of a flat CAD file.
+- **3D:** the rays of §3.4 are cast through every solid. Each stretch of a ray goes to the smallest
+  solid that contains it (of equal ones, the first listed), so that an inclusion drawn inside a
+  body stays and an overlap is never counted twice. A warning names the overlapping solids.
+- **2D:** exact areas per region; the claim is made cell by cell, smallest region first. It is
+  exact unless the boundaries of two overlapping regions cross the same cell.
+- **Cell material:** the one that fills most of the cell. The keep rule uses the union. Cells added
+  by the pinch fill outside all bodies take a neighbour's material.
+- **Settings:** `materials` groups solids by number (from 1) or name; every solid left out is a
+  material of its own. A model with one solid is meshed as before and has no materials.
+- **Results:** cells, volume and volume error per material, the number of faces between materials
+  (`interface_faces` in the API lists them), and the set selectors `material` (cells' nodes, or
+  their boundary faces and edges) and `interface` (nodes where materials meet).
+
 ## 4. Configuration file (YAML)
 
 ```yaml
@@ -416,7 +439,10 @@ voxelize:
   samples_per_axis: 4
   pinch: fill               # fill | remove | report
   min_component_cells: 0
+materials:                  # only for a model with several solids
+  - { name: steel, solids: [1, 3] }     # solid numbers or names
 sets:
+  - { name: joint,  kind: node, select: { interface: [steel, solid_2] } }
   - { name: bottom, kind: face, select: { normal: [0, 0, -1], angle_deg: 10 } }
   - { name: load,   kind: face, select: { cad_faces: [12, 13] } }
   - { name: probe,  kind: node, select: { sphere: { center: [0.01, 0, 0], radius: 2e-3 } } }

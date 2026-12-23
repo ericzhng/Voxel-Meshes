@@ -2,8 +2,8 @@
 
 Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patches and CGNS export.
 
-> **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) are implemented; the work from
-> M10 on is described in [docs/ROADMAP.md](docs/ROADMAP.md). The local gate (ruff, mypy `--strict`,
+> **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) and M10 to M12 of
+> [docs/ROADMAP.md](docs/ROADMAP.md) are implemented; M13 to M16 are planned there. The local gate (ruff, mypy `--strict`,
 > pytest) is green. CI runs on GitHub for Linux, Windows and macOS with Python 3.11 and 3.13.
 > Deviations from the plan are listed in
 > [PLAN.md §10](docs/PLAN.md#10-implementation-notes-2026-12-19).
@@ -21,6 +21,10 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
   flat faces on grid lines. Cells in walls under 3 cells thick are counted and can be highlighted.
 - **2D sources:** a planar CAD face, a flat triangulated surface, a plane slice of a body, or an
   implicit region `f(x, y) <= 0`.
+- **Materials:** every cell of a model with several CAD solids, 3MF parts or flat faces carries a
+  material number (`MaterialID`). Solids can be grouped and named; where they overlap, the smaller
+  one keeps the space. Volumes are reported per material, and `material` and `interface` rules
+  select the sets.
 - **Cell selection:** a voxel is kept when its inside volume (area) fraction is `>=` a threshold
   (default 0.5, configurable), so an exactly half-inside cell is kept. Fractions come from a sparse
   ray-interval method in 3D and exact integration in 2D.
@@ -37,7 +41,7 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
   pads the box with void cells (default 0).
 - **Statistics:** cells, nodes, boundary faces per patch, pinch-filled cells, components, volume
   error, and cell size, aspect and grading.
-- **Web UI:** import and view models, set the frame and grid profiles, apply, inspect the voxel
+- **Web UI:** import and view models, name materials, set the frame and grid profiles, apply, inspect the voxel
   mesh (fraction colouring, clip plane), pick sets, save CGNS and save or reopen projects. Built with trame + VTK on top of the core library.
 
 ## Architecture
@@ -108,8 +112,8 @@ api.export(result, "results/ellipse.cgns")
 
 The job file format is described in [docs/PLAN.md §4](docs/PLAN.md#4-configuration-file-yaml).
 Set rules take global coordinates; directions may also be `"+e1"`, `"-e3"` and so on. Selectors:
-`side`, `normal`, `box`, `sphere`, `half_space`, `cad_faces`, `points`, `ids`, `from`, `between`,
-`union`, `intersection`, `difference`. Several keys in one rule intersect. Boundary faces in no
+`side`, `normal`, `box`, `sphere`, `half_space`, `cad_faces`, `material`, `interface`, `points`,
+`ids`, `from`, `between`, `union`, `intersection`, `difference`. Several keys in one rule intersect. Boundary faces in no
 face set form the `unassigned` patch.
 
 In the CGNS file, open the structured zone in ParaView and apply Threshold on `CellMask >= 1`.

@@ -1,7 +1,8 @@
 # Voxel Meshes: a hosted app with grids made for finite differences
 
 Status: agreed on 2026-12-23. This file details milestones M10 to M16, which follow M0 to M9 of
-[PLAN.md](PLAN.md).
+[PLAN.md](PLAN.md). M10 to M12 are implemented; M10 still waits for a CI run on GitHub. The
+findings below are as measured before the work.
 
 ## Context
 
