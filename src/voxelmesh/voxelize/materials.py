@@ -41,6 +41,11 @@ class SolidFractions:
     covered: NDArray[np.float64]
 
 
+def _claim_order(sizes: Sequence[float]) -> NDArray[np.int64]:
+    """Indices by rising size; sizes equal to nine digits stay in their order."""
+    return np.argsort(np.array([float(f"{s:.9g}") for s in sizes]), kind="stable")
+
+
 def _intervals(
     vertices: NDArray[np.float64],
     triangles: NDArray[np.int64],
@@ -104,7 +109,8 @@ def fraction_solids(
 
     Rays run along the first axis as in :func:`voxelmesh.voxelize.fraction.fraction_3d`. Where
     solids overlap, the one with the smaller enclosed volume claims the space, so that a body
-    drawn inside another stays; the union is never counted twice. A cell takes the material
+    drawn inside another stays (of two equal ones, the first listed); the union is never counted
+    twice. A cell takes the material
     that fills most of it.
 
     Args:
@@ -139,7 +145,7 @@ def fraction_solids(
     for triangles in solids:
         c = vertices[triangles] - vertices[triangles[0, 0]]
         size.append(abs(float(np.einsum("ij,ij->", c[:, 0], np.cross(c[:, 1], c[:, 2])))))
-    ranked = np.argsort(np.array(size), kind="stable")
+    ranked = _claim_order(size)
     rank_of = np.empty(count, np.int64)
     rank_of[ranked] = np.arange(count)
     material_of_rank = np.array(materials, np.int64)[ranked]
@@ -229,7 +235,7 @@ def fraction_regions(
     claimed = np.zeros(shape, dtype=np.float32)
     total, covered = np.zeros(len(solids)), np.zeros(len(solids))
     shares: dict[int, list[tuple[tuple[slice, slice], NDArray[np.float32]]]] = {}
-    for s in np.argsort(np.array(size), kind="stable"):
+    for s in _claim_order(size):
         if not len(solids[s]):
             continue
         points = vertices[solids[s]].reshape(-1, 2)

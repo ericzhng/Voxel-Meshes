@@ -210,7 +210,7 @@ def _table(result: Any) -> dict[str, tuple[int, float]]:
 
 def _overlapping(occ: Any) -> None:
     occ.addBox(0, 0, 0, 50, 50, 50)
-    occ.addBox(40, 0, 0, 40, 50, 50)
+    occ.addBox(40, 0, 0, 50, 50, 50)
 
 
 @pytest.mark.parametrize(
@@ -218,8 +218,8 @@ def _overlapping(occ: Any) -> None:
     [
         (_touching, [100_000.0, 150_000.0]),
         (_buried, [936_000.0, 64_000.0]),
-        # 50 and 40 mm boxes sharing 10 mm: the smaller keeps it.
-        (_overlapping, [100_000.0, 100_000.0]),
+        # Two 50 mm boxes sharing 10 mm: of equal ones the first keeps it.
+        (_overlapping, [125_000.0, 100_000.0]),
     ],
 )
 def test_run_gives_each_material_its_volume(
@@ -422,3 +422,12 @@ def test_regions_claim_by_size() -> None:
     np.testing.assert_allclose(out.fraction[:, 0], [1, 1, 1, 0.5], atol=1e-6)
     np.testing.assert_allclose(out.volume, [3.5, 1.0])
     np.testing.assert_allclose(out.covered, [1.0, 0.0], atol=1e-6)
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.1, 12345.6])
+def test_equal_overlapping_solids_go_to_the_first(shift: float) -> None:
+    corners = ((shift, 0, 0), (shift + 0.3, 1, 1)), ((shift + 0.2, 0, 0), (shift + 0.5, 1, 1))
+    vertices, solids = _boxes(*corners)
+    nodes = shift + np.linspace(0, 0.5, 6), np.array([0.0, 1.0]), np.array([0.0, 1.0])
+    out = fraction_solids(vertices, solids, [1, 2], *nodes)
+    assert out.material[:, 0, 0].tolist() == [1, 1, 1, 2, 2]
