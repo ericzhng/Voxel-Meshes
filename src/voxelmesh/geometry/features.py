@@ -61,13 +61,13 @@ def snap_coordinates(
     dim = local.shape[1]
     tol = 1e-6 * float(np.linalg.norm(np.ptp(local, axis=0)))
     if isinstance(geometry, TriSurface):
-        f = geometry.triangles
+        f, face_tag = geometry.all_triangles()
         c = local[f]
         area = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0])
         size = np.linalg.norm(area, axis=1)
         # Feature edges separate two CAD faces.
         edges = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
-        tags = np.tile(geometry.face_tag, 3)
+        tags = np.tile(face_tag, 3)
         unique, inverse = np.unique(edges, axis=0, return_inverse=True)
         inverse = inverse.reshape(-1)
         low = np.full(len(unique), np.iinfo(np.int64).max)

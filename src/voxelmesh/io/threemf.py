@@ -17,7 +17,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from voxelmesh import limits
-from voxelmesh.geometry.model import TriSurface
+from voxelmesh.geometry.model import Solid, TriSurface
+from voxelmesh.geometry.validate import check_surface
 from voxelmesh.units import unit_scale
 
 _NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
@@ -110,6 +111,24 @@ def _object_meshes(
     return [(v @ matrix[:3, :3] + matrix[3, :3], f)]
 
 
+def _bodies(
+    vertices: NDArray[np.float64], items: list[tuple[str, NDArray[np.int64]]]
+) -> list[Solid]:
+    """Build items as separate solids, if each of them closes on its own."""
+    if len(items) < 2:
+        return []
+    out = []
+    for tag, (name, f) in enumerate(items, 1):
+        used, own = np.unique(f, return_inverse=True)
+        report = check_surface(TriSurface.create(vertices[used], own.reshape(-1, 3)))
+        if not (report.watertight and report.oriented and report.volume != 0):
+            return []  # e.g. halves of one body: mesh them together
+        if report.volume < 0:
+            f = f[:, ::-1]
+        out.append(Solid(name, f, np.full(len(f), tag, np.int64)))
+    return out
+
+
 def read_3mf(path: Path | str) -> TriSurface:
     """Read every build item of a 3MF package.
 
@@ -117,7 +136,8 @@ def read_3mf(path: Path | str) -> TriSurface:
         path: File to read.
 
     Returns:
-        The surface in metres; the face tag numbers the build items from 1.
+        The surface in metres; the face tag numbers the build items from 1. Several build items
+        that each close are also given as separate solids.
 
     Raises:
         ValueError: If the package is malformed or empty.
@@ -132,19 +152,29 @@ def read_3mf(path: Path | str) -> TriSurface:
         scale = unit_scale(_UNITS.get(unit, unit))
         objects = {o.attrib["id"]: o for o in root.iterfind(f"{_NS}resources/{_NS}object")}
         vertices, triangles, tags = [], [], []
+        items: list[tuple[str, NDArray[np.int64]]] = []
         offset = 0
         budget = _Budget()
         for tag, item in enumerate(root.iterfind(f"{_NS}build/{_NS}item"), 1):
             matrix = _transform(item.get("transform"))
-            for v, f in _object_meshes(objects, item.attrib["objectid"], matrix, 0, budget):
+            key = item.attrib["objectid"]
+            placed = []
+            for v, f in _object_meshes(objects, key, matrix, 0, budget):
                 vertices.append(v * scale)
                 triangles.append(f + offset)
                 tags.append(np.full(len(f), tag))
+                placed.append(f + offset)
                 offset += len(v)
+            if placed:
+                items.append((objects[key].get("name") or f"solid_{tag}", np.concatenate(placed)))
     except (zipfile.BadZipFile, ElementTree.ParseError, KeyError) as exc:
         raise ValueError(f"{path}: invalid 3MF ({exc})") from exc
     if not triangles:
         raise ValueError(f"{path}: no build items with triangles")
+    points = np.concatenate(vertices)
     return TriSurface.create(
-        np.concatenate(vertices), np.concatenate(triangles), np.concatenate(tags)
+        points,
+        np.concatenate(triangles),
+        np.concatenate(tags),
+        solids=_bodies(points, items),
     )

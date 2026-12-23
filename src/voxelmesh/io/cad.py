@@ -20,7 +20,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial import KDTree
 
-from voxelmesh.geometry.model import TriSurface
+from voxelmesh.geometry.model import Solid, TriSurface
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.section import region_from_planar_surface
 from voxelmesh.units import unit_scale
@@ -108,6 +108,67 @@ def _names(gmsh: Any, dim: int) -> dict[int, str]:
     return names
 
 
+def _outward(
+    points: NDArray[np.float64], faces: list[NDArray[np.int64]]
+) -> list[NDArray[np.int64]]:
+    """Wind the faces of one solid so that all their normals point out of it.
+
+    A face between two solids is meshed once, so it points into one of them; the orientation
+    signs that gmsh reports do not say which.
+
+    Args:
+        points: Node coordinates ``(N, 3)``.
+        faces: Triangles ``(F_i, 3)`` of each face, consistently wound within the face.
+
+    Returns:
+        The faces, some of them reversed.
+    """
+    counts = [len(f) for f in faces]
+    owner = np.repeat(np.arange(len(faces)), counts)
+    f = np.concatenate(faces)
+    edges = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    ascending = edges[:, 0] < edges[:, 1]
+    _, inverse = np.unique(np.sort(edges, axis=1), axis=0, return_inverse=True)
+    order = np.argsort(inverse.reshape(-1), kind="stable")
+    inverse, face, ascending = (
+        inverse.reshape(-1)[order],
+        np.tile(owner, 3)[order],
+        ascending[order],
+    )
+    pair = (inverse[1:] == inverse[:-1]) & (face[1:] != face[:-1])
+    # Neighbours must run along a shared edge in opposite directions.
+    same = ascending[1:][pair] == ascending[:-1][pair]
+    links: list[dict[int, bool]] = [{} for _ in faces]
+    for a, b, differ in zip(face[:-1][pair], face[1:][pair], same, strict=True):
+        links[a][int(b)] = links[b][int(a)] = bool(differ)
+    flip: list[bool | None] = [None] * len(faces)
+    shells: list[list[int]] = []
+    for seed in range(len(faces)):
+        if flip[seed] is not None:
+            continue
+        flip[seed] = False
+        shell = [seed]
+        for a in shell:  # grows while it is walked
+            for b, differ in links[a].items():
+                if flip[b] is None:
+                    flip[b] = bool(flip[a]) != differ
+                    shell.append(b)
+        shells.append(shell)
+    out = [face_[:, ::-1] if turned else face_ for face_, turned in zip(faces, flip, strict=True)]
+    volumes = []
+    for shell in shells:
+        c = points[np.concatenate([out[i] for i in shell])]
+        c = c - c[0, 0]
+        volumes.append(float(np.einsum("ij,ij->", c[:, 0], np.cross(c[:, 1], c[:, 2]))))
+    # The largest shell is the outer one; the others are cavities and point inwards.
+    largest = int(np.argmax(np.abs(volumes)))
+    for index, (shell, volume) in enumerate(zip(shells, volumes, strict=True)):
+        if (volume < 0) == (index == largest):
+            for i in shell:
+                out[i] = out[i][:, ::-1]
+    return out
+
+
 def read_cad(
     path: Path | str, units: str = "mm", chord_tolerance: float | None = None
 ) -> TriSurface:
@@ -120,7 +181,8 @@ def read_cad(
 
     Returns:
         The surface in metres, tagged with CAD face ids, with the exact CAD volume. Faces shared
-        by two solids are dropped.
+        by two solids are not part of the surface; with several solids each is also given
+        separately, closed by its shared faces.
 
     Raises:
         ValueError: If the file cannot be read or has no surfaces.
@@ -133,21 +195,42 @@ def read_cad(
             gmsh.model.occ.healShapes(sewFaces=True, makeSolids=True)
             gmsh.model.occ.synchronize()
         solids = gmsh.model.getEntities(3)
+        bounds = [
+            [
+                abs(int(tag))
+                for _, tag in gmsh.model.getBoundary([solid], oriented=False, combined=False)
+            ]
+            for solid in solids
+        ]
         uses: dict[int, int] = {}
-        for solid in solids:
-            for _, tag in gmsh.model.getBoundary([solid], oriented=False, combined=False):
-                uses[abs(tag)] = uses.get(abs(tag), 0) + 1
-        volume = sum(gmsh.model.occ.getMass(3, tag) for _, tag in solids) * scale**3
+        for faces in bounds:
+            for tag in faces:
+                uses[tag] = uses.get(tag, 0) + 1
+        volumes = [gmsh.model.occ.getMass(3, tag) * scale**3 for _, tag in solids]
         points, table = _mesh(gmsh)
+        meshed = {int(tag): _elements(gmsh, 2, tag, table) for _, tag in gmsh.model.getEntities(2)}
         triangles, tags = [], []
-        for _, tag in gmsh.model.getEntities(2):
+        for tag, f in meshed.items():
             if uses.get(tag, 1) > 1:  # interface between two solids
                 continue
             # gmsh already winds the triangles of a solid's faces outwards.
-            f = _elements(gmsh, 2, tag, table)
             triangles.append(f)
             tags.append(np.full(len(f), tag, np.int64))
         names = _names(gmsh, 2)
+        bodies: list[Solid] = []
+        if len(solids) > 1:
+            solid_names = _names(gmsh, 3)
+            for (_, tag), faces, volume in zip(solids, bounds, volumes, strict=True):
+                faces = [face for face in faces if len(meshed[face])]
+                wound = _outward(points, [meshed[face] for face in faces])
+                bodies.append(
+                    Solid(
+                        solid_names.get(int(tag), f"solid_{len(bodies) + 1}"),
+                        np.concatenate(wound),
+                        np.repeat(np.array(faces, np.int64), [len(f) for f in wound]),
+                        abs(volume),
+                    )
+                )
     if not solids:
         _log.warning("%s holds no solid; relying on the face orientations", path)
     return TriSurface.create(
@@ -155,7 +238,8 @@ def read_cad(
         np.concatenate(triangles),
         np.concatenate(tags),
         names,
-        abs(volume) if solids else None,
+        abs(sum(volumes)) if solids else None,
+        solids=bodies,
     )
 
 

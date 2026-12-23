@@ -9,7 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -94,11 +94,5 @@ def require_closed(surface: TriSurface) -> TriSurface:
         raise ValueError("surface encloses no volume")
     if report.volume < 0:
         _log.warning("surface is inside out; flipping all triangles")
-        return TriSurface(
-            surface.vertices,
-            surface.triangles[:, ::-1].copy(),
-            surface.face_tag,
-            surface.tag_names,
-            surface.exact_volume,
-        )
+        return replace(surface, triangles=surface.triangles[:, ::-1].copy())
     return surface
