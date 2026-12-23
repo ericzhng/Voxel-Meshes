@@ -45,6 +45,8 @@ VIEWS = {
 }
 _AXIS_COLORS = ("red", "green", "blue")
 _REFERENCE_COLOR = "#e8590c"
+_TILT_COLOR = "#1c7ed6"
+_START_COLOR = "#2f9e44"
 _REFERENCE_MARGIN = 0.25  # the 3D reference plane overhangs the grid box by this fraction per side
 
 
@@ -490,12 +492,17 @@ class Scene:
         frame: api.Frame,
         grid: api.RectilinearGrid,
         breakpoints: dict[str, list[float]],
+        guides: tuple[NDArray[np.float64] | None, NDArray[np.float64]] | None = None,
     ) -> None:
         """The reference, and translucent planes at the fixed grid lines of a 3D mesh.
 
         The reference is orange: in 2D the line along ``e1`` at the start of ``e2``, in 3D the
         plane perpendicular to ``e3`` through the middle of the grid (so it cuts the model) and a
         little beyond it, with a line along ``e1``. The mesh is built parallel to it.
+
+        ``guides`` adds the two axes that define the reference, through its centre: the global
+        axis the plane is tilted about (blue, 3D only) and the axis the direction starts along
+        (green), given as global unit vectors.
         """
         dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
@@ -525,6 +532,19 @@ class Scene:
             )
         else:
             ends = frame.to_global(np.array([[low[0], low[1]], [high[0], low[1]]]))
+        if guides is not None:
+            tilt_axis, start_axis = guides
+            centre = frame.to_global((0.5 * (low + high))[None])[0]
+            half = 0.75 * float(np.max(high - low))
+            for name, vector, color in (
+                ("reference_tilt", tilt_axis, _TILT_COLOR),
+                ("reference_start", start_axis, _START_COLOR),
+            ):
+                if vector is not None:
+                    line = pv.PolyData(
+                        np.array([centre - half * vector, centre + half * vector]), lines=[2, 0, 1]
+                    )
+                    self._put(name, line, color=color, line_width=2.0, lighting=False)
         name = "reference_e1" if dim == 3 else "reference2"  # the dotted meshing direction
         self._put(
             name, _dashed(ends[0], ends[1]), color=_REFERENCE_COLOR, line_width=3.0, lighting=False

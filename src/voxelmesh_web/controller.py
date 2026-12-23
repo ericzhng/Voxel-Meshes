@@ -38,6 +38,7 @@ from voxelmesh_web.state import (
     job_from_state,
     mesh_dimension,
     parse_numbers,
+    reference_guides,
     state_from_job,
     to_mm,
 )
@@ -238,7 +239,9 @@ class Controller:
                 self._show_guides(frame)
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
-                    self.scene.show_frame(frame, grid, job.grid.breakpoints)
+                    self.scene.show_frame(
+                        frame, grid, job.grid.breakpoints, self._reference_guides(frame)
+                    )
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
         if self._slice_preview() and self.state["slice_preview"]:
@@ -301,6 +304,15 @@ class Controller:
             return  # half-typed values
         if body is not None:
             self.scene.show_slice_plane(body, normal, float(point @ normal))
+
+    def _reference_guides(
+        self, frame: api.Frame
+    ) -> tuple[NDArray[np.float64] | None, NDArray[np.float64]] | None:
+        """The tilt and start axes of the reference; only from the Reference plane step on."""
+        if self.state["node"] == "geometry":
+            return None
+        tilt, start = reference_guides(self.state, tilted=frame.dimension == 3)
+        return (None if tilt is None else np.array(tilt)), np.array(start)
 
     def _show_guides(self, frame: api.Frame) -> None:
         """Measuring grid with tick labels and the bounding box of the model."""

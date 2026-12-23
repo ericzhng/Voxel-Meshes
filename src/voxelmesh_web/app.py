@@ -408,9 +408,15 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_display(**_: Any) -> None:
         session.guard(session.redraw)
 
+    shown_node = state.node
+
     @state.change("node")
-    def on_node(**_: Any) -> None:
+    def on_node(node: str, **_: Any) -> None:
+        nonlocal shown_node
         state.pick_mode = ""  # picking belongs to the form that started it
+        if (node == "geometry") != (shown_node == "geometry"):
+            session.guard(session.redraw)  # the reference axes show from the second step on
+        shown_node = node
 
     @state.change("auto_patches")
     def on_patches(**_: Any) -> None:

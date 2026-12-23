@@ -185,6 +185,35 @@ def reference_frame(
     Raises:
         ValueError: For an unknown plane, a tilt axis not in the plane, or an unparsable angle.
     """
+    _, _, normal, direction = _reference_vectors(state, tilted)
+    return normal, direction
+
+
+def reference_guides(
+    state: Mapping[str, Any], tilted: bool = True
+) -> tuple[list[float] | None, list[float]]:
+    """The two axes that define the reference, for drawing them.
+
+    Args:
+        state: As for :func:`reference_frame`.
+        tilted: As for :func:`reference_frame`.
+
+    Returns:
+        ``(tilt_axis, start)``: the global axis the plane is tilted about (``None`` without a
+        tilt) and the axis the meshing direction starts along, already tilted with the plane.
+        Unit vectors, as 3-lists.
+
+    Raises:
+        ValueError: As :func:`reference_frame`.
+    """
+    axis, start, _, _ = _reference_vectors(state, tilted)
+    return (list(map(float, axis)) if tilted else None), [float(x) + 0.0 for x in start]
+
+
+def _reference_vectors(
+    state: Mapping[str, Any], tilted: bool
+) -> tuple[NDArray[np.float64], NDArray[np.float64], list[float], list[float]]:
+    """Tilt axis, tilted start axis, normal and direction of the reference (see above)."""
     plane = state["ref_plane"]
     if plane not in _REFERENCE_PLANES:
         raise ValueError("choose the plane of the reference")
@@ -203,10 +232,16 @@ def reference_frame(
             raise ValueError(f"tilt about an axis in the {plane} plane")
         axis = np.array(_UNIT[name])
     normal = _turn(third, axis, tilt)
-    direction = _turn(_turn(np.array(_UNIT[line]), axis, tilt), normal, spin)
-    for v in (normal, direction):
+    start = _turn(np.array(_UNIT[line]), axis, tilt)
+    direction = _turn(start, normal, spin)
+    for v in (normal, direction, start):
         v[np.abs(v) < 1e-15] = 0.0
-    return [float(x) + 0.0 for x in normal], [float(x) + 0.0 for x in direction]
+    return (
+        axis,
+        start,
+        [float(x) + 0.0 for x in normal],
+        [float(x) + 0.0 for x in direction],
+    )
 
 
 def _frame_xy(state: Mapping[str, Any]) -> tuple[tuple[float, float], tuple[float, float]] | None:

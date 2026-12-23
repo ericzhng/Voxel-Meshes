@@ -1213,3 +1213,40 @@ def test_the_2d_reference_line_is_dotted() -> None:
         [-np.sin(np.radians(10)), np.cos(np.radians(10)), 0],
         atol=1e-6,
     )
+
+
+def test_reference_axes_show_from_the_reference_step_on(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    session.state.update(ref_plane="xy", ref_tilt_axis="y", ref_tilt="30", ref_line="x")
+
+    def drawn(name: str) -> bool:
+        actors = session.scene.plotter.renderer.actors
+        return name in actors and bool(actors[name].visibility)
+
+    session.state["node"] = "geometry"
+    session.redraw()
+    assert not drawn("reference_tilt")
+    assert not drawn("reference_start")
+    session.state["node"] = "frame"
+    session.redraw()
+    actors = session.scene.plotter.renderer.actors
+    tilt = actors["reference_tilt"].mapper.dataset.points
+    start = actors["reference_start"].mapper.dataset.points
+    along = lambda p: (p[1] - p[0]) / np.linalg.norm(p[1] - p[0])  # noqa: E731
+    np.testing.assert_allclose(along(tilt), [0, 1, 0], atol=1e-9)  # the global y axis
+    np.testing.assert_allclose(along(start), [_C30, 0, -_S30], atol=1e-9)  # x tilted about y
+    np.testing.assert_allclose(tilt.mean(axis=0), start.mean(axis=0), atol=1e-9)  # one centre
+    session.state["node"] = "grid"
+    session.redraw()
+    assert drawn("reference_tilt")
+
+
+def test_2d_reference_shows_only_the_start_axis() -> None:
+    session = Controller({})
+    session.state.update(source="implicit", dimension=2, h="10", ref_line="y", node="frame")
+    session.scene = Scene()
+    session.load()
+    actors = session.scene.plotter.renderer.actors
+    assert "reference_tilt" not in actors  # nothing to tilt in 2D
+    start = actors["reference_start"].mapper.dataset.points
+    np.testing.assert_allclose(start[1] - start[0], [0, np.ptp(start[:, 1]), 0], atol=1e-9)
