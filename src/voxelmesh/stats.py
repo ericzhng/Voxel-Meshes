@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from voxelmesh.mesh.pinch import count_pinches
+from voxelmesh.mesh.thin import thin_cells
 from voxelmesh.mesh.topology import count_components
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
 
@@ -67,6 +68,7 @@ def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> di
         if mesh.pinches is None
         else mesh.pinches,
         "components": count_components(mesh.cell_mask)[1],
+        "thin_cells": int(np.count_nonzero(thin_cells(mesh.cell_mask))),
         "volume": volume,
         "cell_size_min": [float(np.min(s)) for s in sizes],
         "cell_size_max": [float(np.max(s)) for s in sizes],

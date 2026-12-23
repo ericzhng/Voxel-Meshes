@@ -234,6 +234,22 @@ def _blend(
         _log.warning("growth limit %g not met at every breakpoint", growth)
 
 
+def _exact_nodes(
+    start: float, length: float, h: float, spec: GridSpec, budget: int | None
+) -> NDArray[np.float64]:
+    """Equal cells of size ``h`` from ``start`` that cover ``length``.
+
+    A rest below 1e-4 of a cell is not given a layer of its own: tessellated files store
+    coordinates in single precision.
+    """
+    if budget is not None and length / h > budget:
+        raise ValueError(f"an axis alone exceeds the budget of {budget} cells")
+    n = max(1, math.ceil(length / h - 1e-4))
+    if spec.multiple_of:
+        n = spec.multiple_of * math.ceil(n / spec.multiple_of)
+    return np.asarray(start + h * np.arange(n + 1), dtype=np.float64)
+
+
 def build_grid(
     low: Sequence[float],
     high: Sequence[float],
@@ -242,7 +258,10 @@ def build_grid(
     zones: Mapping[int, Sequence[Zone]] | None = None,
     cell_budget: int | None = None,
 ) -> RectilinearGrid:
-    """Build the grid that exactly spans the geometry bounds.
+    """Build the grid over the geometry bounds.
+
+    With ``spec.spacing == "exact"`` it starts at ``low`` and reaches past ``high`` to whole
+    cells of the requested size; otherwise it spans the bounds exactly.
 
     Args:
         low: Geometry minimum per axis in local coordinates (m).
@@ -276,6 +295,9 @@ def build_grid(
                 h = lengths[axis] / axis_spec.n
         if h is None or not h > 0:
             raise ValueError(f"no positive cell size for axis {name}")
+        if spec.spacing == "exact":
+            nodes.append(_exact_nodes(float(low[axis]), lengths[axis], h, spec, cell_budget))
+            continue
         gap = spec.min_gap if spec.min_gap is not None else 0.1 * h
         specs = axis_spec.segments if axis_spec is not None else []
         regions = _regions(name, specs)

@@ -163,6 +163,11 @@ class GridSpec:
         refinement: Refinement zones.
         strict: Warn whenever a segment is re-spaced to limit growth at a breakpoint.
         growth_max: Largest size jump across a breakpoint before blending.
+        spacing: ``"fitted"`` hits the model bounds and every breakpoint exactly, with cells no
+            larger than asked. ``"exact"`` gives every cell exactly that size; the grid starts
+            at the low bound and reaches past the high one to whole cells. It takes no
+            breakpoints, segments or refinement, and ignores ``auto_snap``.
+        multiple_of: In exact spacing, round each axis up to a multiple of this many cells.
     """
 
     h: float | None = None
@@ -174,6 +179,8 @@ class GridSpec:
     refinement: list[RefinementSpec] = field(default_factory=list)
     strict: bool = False
     growth_max: float = 1.2
+    spacing: str = "fitted"
+    multiple_of: int | None = None
 
 
 @dataclass
@@ -272,6 +279,20 @@ class MeshJob:
         for name in (*g.axes, *g.breakpoints):
             if name not in AXIS_NAMES[:dim]:
                 raise ValueError(f"unknown grid axis {name!r}")
+        if g.spacing not in ("fitted", "exact"):
+            raise ValueError("grid.spacing must be fitted or exact")
+        if g.multiple_of is not None:
+            if g.spacing != "exact":
+                raise ValueError("grid.multiple_of needs grid.spacing: exact")
+            if g.multiple_of < 1:
+                raise ValueError("grid.multiple_of must be >= 1")
+        if g.spacing == "exact" and (
+            any(g.breakpoints.values()) or g.refinement or any(a.segments for a in g.axes.values())
+        ):
+            raise ValueError(
+                "exact spacing takes no fixed grid lines, segments or refinement; "
+                "remove them or use fitted spacing"
+            )
         v = self.voxelize
         if not 0.0 < v.threshold <= 1.0:
             raise ValueError("voxelize.threshold must be in (0, 1]")

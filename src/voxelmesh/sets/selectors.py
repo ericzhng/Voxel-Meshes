@@ -117,9 +117,15 @@ def _side(ctx: _Context, kind: str, value: str) -> Ids:
     if axis_name not in AXIS_NAMES[: ctx.mesh.dimension] or end not in ("min", "max"):
         raise ValueError(f"side must look like e1_min or e2_max, got {value!r}")
     axis = AXIS_NAMES.index(axis_name)
-    target = 0 if end == "min" else ctx.mesh.grid.shape[axis]
     faces = ctx.faces
-    rows = np.flatnonzero((faces.axis == axis) & (faces.index[:, axis] == target))
+    # The outermost kept layer towards that side. It is the side of the grid wherever the mesh
+    # reaches it; in exact spacing the grid reaches past the model.
+    facing = np.flatnonzero((faces.axis == axis) & (faces.outward == (-1 if end == "min" else 1)))
+    rows = facing[:0]
+    if facing.size:
+        positions = faces.index[facing, axis]
+        target = np.min(positions) if end == "min" else np.max(positions)
+        rows = facing[positions == target]
     if kind == "face":
         return rows
     if kind == "node":

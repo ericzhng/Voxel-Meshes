@@ -20,7 +20,7 @@ Field = Callable[[NDArray[np.float64]], NDArray[np.float64]]
 _MAX_CELLS = 1_000_000
 
 
-def _cell_count(value: float) -> int:
+def cell_count(value: float) -> int:
     """Ceiling that ignores round-off (``1.0 / 0.1`` gives 10, not 11)."""
     n = max(1, math.ceil(value * (1.0 - 1e-9)))
     if n > _MAX_CELLS:
@@ -33,7 +33,7 @@ def uniform(length: float, h: float | None = None, n: int | None = None) -> NDAr
     if n is None:
         if h is None or not h > 0:
             raise ValueError("uniform spacing needs a positive h or n")
-        n = _cell_count(length / h)
+        n = cell_count(length / h)
     return np.linspace(0.0, length, n + 1)
 
 
@@ -122,7 +122,7 @@ def end_spacing(
         )
 
     if n is None:
-        low = 0 if limit == math.inf else _cell_count(1.0 / limit) - 1
+        low = 0 if limit == math.inf else cell_count(1.0 / limit) - 1
         high = low + 1
         while not acceptable(high):
             low, high = high, high * 2
@@ -164,7 +164,7 @@ def equidistribute(
     density = length / h
     total = np.concatenate([[0.0], np.cumsum(0.5 * (density[1:] + density[:-1]) * np.diff(s))])
     if n is None:
-        n = _cell_count(float(total[-1]))
+        n = cell_count(float(total[-1]))
     nodes = np.interp(np.linspace(0.0, total[-1], n + 1), total, s) * length
     nodes[0], nodes[-1] = 0.0, length
     return np.asarray(nodes, dtype=np.float64)

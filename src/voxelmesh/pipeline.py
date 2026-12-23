@@ -29,6 +29,7 @@ from voxelmesh.geometry.section import region_from_planar_surface, slice_surface
 from voxelmesh.geometry.validate import check_surface, require_closed
 from voxelmesh.grid import RectilinearGrid, build_grid
 from voxelmesh.grid.refinement import Zone
+from voxelmesh.grid.suggest import suggest_size as _suggest_size
 from voxelmesh.io import load_surface
 from voxelmesh.io.cad import SUFFIXES as CAD_SUFFIXES
 from voxelmesh.io.cad import read_cad_face
@@ -190,14 +191,35 @@ def make_grid(
     """Build the grid of a job from the geometry extent in the frame."""
     local = frame.to_local(geometry.vertices)
     zones = refinement_zones(job.grid.refinement, geometry, frame, frame.dimension)
+    snap = job.grid.auto_snap and job.grid.spacing == "fitted"
     return build_grid(
         list(local.min(axis=0)),
         list(local.max(axis=0)),
         job.grid,
-        snapped=snap_coordinates(geometry, local) if job.grid.auto_snap else None,
+        snapped=snap_coordinates(geometry, local) if snap else None,
         zones=zones,
         cell_budget=cell_budget,
     )
+
+
+def suggest_size(job: MeshJob, geometry: Geometry) -> float | None:
+    """Largest cell size up to the job's that puts every flat face on a grid line.
+
+    Args:
+        job: Validated job; its frame and global size (or cell count) are used.
+        geometry: Its geometry.
+
+    Returns:
+        The size (m), or ``None`` if the faces share no usable measure or no size is given.
+    """
+    frame = make_frame(job.frame, geometry)
+    local = frame.to_local(geometry.vertices)
+    low, extent = local.min(axis=0), float(np.max(np.ptp(local, axis=0)))
+    h = job.grid.h or (extent / job.grid.n if job.grid.n else None)
+    if h is None:
+        return None
+    faces = snap_coordinates(geometry, local)
+    return _suggest_size([float(v) for v in low], faces, h, extent)
 
 
 def classify(

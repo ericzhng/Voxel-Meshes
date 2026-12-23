@@ -20,6 +20,7 @@ from voxelmesh.io.cad import SUFFIXES as CAD_SUFFIXES
 from voxelmesh.io.cad import cad_face_ids
 from voxelmesh.io.load import detect_dimension, load_surface
 from voxelmesh.io.project import load_project, save_project
+from voxelmesh.mesh.thin import thin_cells
 from voxelmesh.mesh.topology import boundary_faces, face_edges
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
 from voxelmesh.pipeline import (
@@ -31,6 +32,7 @@ from voxelmesh.pipeline import (
     make_frame,
     make_grid,
     run,
+    suggest_size,
     update_sets,
 )
 from voxelmesh.sets import NamedSet
@@ -66,5 +68,7 @@ __all__ = [
     "save_job",
     "save_project",
     "snap_coordinates",
+    "suggest_size",
+    "thin_cells",
     "update_sets",
 ]
