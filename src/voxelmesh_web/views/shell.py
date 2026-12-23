@@ -76,7 +76,11 @@ def _view_icon(name: str) -> str:
     return "".join(parts)
 
 
-_PICK_HINTS = "({set: 'Click or drag to select', partition: 'Click a planar face'})[pick_mode]"
+_PICK_HINTS = (
+    "({set: 'Click or drag to select', partition: "
+    "{face: 'Click a hole or a face', edge: 'Click an edge', point: 'Click a point'}"
+    "[line_pick_kind]})[pick_mode]"
+)
 
 
 def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
@@ -385,9 +389,37 @@ _OVERLAY_SCRIPT = """
 """
 
 
+# The view reports a selection only once the pointer has moved, so a still click would be lost.
+# This sends such a click to the server while something is being picked.
+_STILL_CLICK_SCRIPT = """
+(() => {
+  let down = null;
+  document.addEventListener("pointerdown", (e) => {
+    const onCanvas = e.target && e.target.tagName === "CANVAS" && e.target.closest("#view-area");
+    down = e.button === 0 && onCanvas ? [e.clientX, e.clientY, e.target] : null;
+  }, true);
+  // The release lands on the layer the view puts over its canvas, not on the canvas itself.
+  document.addEventListener("pointerup", (e) => {
+    const t = window.trame, start = down;
+    down = null;
+    if (!start || !t || !t.state || !t.state.get("pick_mode")) return;
+    if (Math.hypot(e.clientX - start[0], e.clientY - start[1]) >= 1) return;
+    const canvas = start[2];
+    const view = t.refs && t.refs.view;
+    if (!view || !view.getCamera) return;
+    const box = canvas.getBoundingClientRect();
+    const x = (e.clientX - box.left) * canvas.width / box.width;
+    const y = (box.bottom - e.clientY) * canvas.height / box.height;
+    t.trigger("pick_click", [[x, x, y, y], view.getCamera(), [canvas.width, canvas.height]]);
+  }, true);
+})();
+"""
+
+
 def build_view_overlays() -> None:
     """Frame axes gizmo at the bottom left of the 3D view and the grid tick labels."""
     client.Script(_OVERLAY_SCRIPT.replace("__REACH__", str(_GIZMO_SIZE * 11 // 32)))
+    client.Script(_STILL_CLICK_SCRIPT)
     html.Div(
         v_if="model_info",
         id="tick-layer",

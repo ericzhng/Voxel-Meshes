@@ -21,7 +21,7 @@ import yaml
 from numpy.typing import NDArray
 
 from voxelmesh import api
-from voxelmesh_web import picking, project
+from voxelmesh_web import picking, project, snapping
 from voxelmesh_web.gridlines import line_warnings, new_positions
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import (
@@ -66,6 +66,7 @@ GEOMETRY_KEYS = (
     *FORMULA_KEYS,
 )
 GRID_NODES = ("grid", "segments", "zones")  # tree nodes of the Grid step
+_PICK_PIXELS = 20.0  # how near a click must be to an edge or a point
 DRAWER_WIDTH = 340  # px, the default width of the tree and form panel at the left
 # Display options that belong to a project, besides the job settings.
 VIEW_KEYS = (
@@ -124,6 +125,36 @@ def statistics_rows(statistics: dict[str, Any], dimension: int) -> list[dict[str
     return rows
 
 
+def _hole_around(
+    region: api.PolyRegion,
+    frame: api.Frame,
+    local: NDArray[np.float64],
+    edges: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    camera: Any,
+    size: Sequence[int],
+    click: NDArray[np.float64],
+    parts: str,
+) -> snapping.Positions | None:
+    """The smallest circle of a 2D outline that the click is inside, as positions; or None."""
+    start, stop = picking.view_ray(camera, size, click)
+    ray = stop - start
+    hit = start + ray * ((region.vertices[0] - start) @ region.normal) / (ray @ region.normal)
+    point = frame.to_local(hit[None])[0]
+    best: tuple[float, int] | None = None
+    for group in np.unique(groups):
+        members = np.flatnonzero(groups == group)
+        circle = snapping.fit_circle(local[np.unique(edges[members])])
+        if circle is None:
+            continue
+        centre, radius = circle
+        if np.linalg.norm(point - centre) < radius and (best is None or radius < best[0]):
+            best = (radius, int(members[0]))
+    if best is None:
+        return None
+    return snapping.edge_positions(local, edges, groups, best[1], parts)
+
+
 def view_state() -> dict[str, Any]:
     """State keys that only concern the display."""
     return {
@@ -147,6 +178,8 @@ def view_state() -> dict[str, Any]:
         "line_axis": "e1",
         "line_mode": "distance",
         "line_value": "",
+        "line_pick_kind": "face",  # a hole or face, an edge, or a point
+        "line_pick_parts": "both",  # of a round feature: its centre, its edges or both
         "busy": False,
         "progress": 0,
         "stats": [],
@@ -925,35 +958,102 @@ class Controller:
     def _pick_geometry(
         self, mode: str, camera: Any, size: Sequence[int], pixel: Sequence[float]
     ) -> None:
+        """Fix grid lines at the hole, face, edge or point of the model under a click."""
         geometry = self.geometry
         if geometry is None:
             raise ValueError("load a model first")
-        start, stop = picking.view_ray(camera, size, pixel)
-        cell = None
-        if isinstance(geometry, api.TriSurface):
-            hit = picking.Surface(geometry.corners).first_hit(start, stop)
-            if hit is None:
-                return
-            cell, point = hit
-        else:
-            direction = stop - start
-            offset = (geometry.vertices[0] - start) @ geometry.normal
-            point = start + direction * offset / (direction @ geometry.normal)
-        if cell is None or not isinstance(geometry, api.TriSurface):
-            raise ValueError("face picking needs a 3D model")
-        normal = picking.planar_face_normal(geometry, cell)
         frame = api.make_frame(job_from_state(self.state).frame, geometry)
-        local = frame.axes @ normal
-        axis_id = int(np.argmax(np.abs(local)))
-        if abs(local[axis_id]) < 1 - 1e-6:
-            raise ValueError("the face is not perpendicular to a grid axis")
-        value = float(frame.to_local(point[None])[0, axis_id])
-        key = f"bp_e{axis_id + 1}"
-        values = parse_numbers(self.state[key])
-        self.state[key] = ", ".join(f"{v:.9g}" for v in [*values, value / 1e-3])
+        local = frame.to_local(geometry.vertices)
+        found = self._picked_positions(geometry, frame, camera, size, np.asarray(pixel))
+        if found is None:
+            return  # a click on nothing
+        added = []
+        for axis, positions in sorted(found.items()):
+            low, high = float(local[:, axis].min()), float(local[:, axis].max())
+            exact = 1e-6 * (high - low)
+            values = parse_numbers(self.state[f"bp_e{axis + 1}"])
+            count = 0
+            for position in positions:
+                # The model's ends are always lines, and nothing outside it is meshed.
+                if not low + exact < position < high - exact:
+                    continue
+                if all(abs(position * 1e3 - v) > exact * 1e3 for v in values):
+                    values.append(position * 1e3)
+                    count += 1
+            if count:
+                self.state[f"bp_e{axis + 1}"] = ", ".join(f"{v + 0.0:.9g}" for v in values)
+                added.append(f"{count} on e{axis + 1}")
+        self.state["message"] = (
+            f"Grid lines added: {', '.join(added)}" if added else "There are already lines there"
+        )
         self.state["pick_mode"] = ""
         self.preview_grid()
         self.redraw()
+
+    def _picked_positions(
+        self,
+        geometry: api.Geometry,
+        frame: api.Frame,
+        camera: Any,
+        size: Sequence[int],
+        click: NDArray[np.float64],
+    ) -> snapping.Positions | None:
+        """What the click means, as positions (m) per axis; None if it hit nothing."""
+        local = frame.to_local(geometry.vertices)
+        kind = str(self.state["line_pick_kind"])
+        parts = str(self.state["line_pick_parts"])
+        surface = geometry if isinstance(geometry, api.TriSurface) else None
+        solid = picking.Surface(surface.corners) if surface is not None else None
+        screen = picking.project(camera, size, geometry.vertices)
+
+        def visible(point: NDArray[np.float64]) -> bool:
+            if solid is None:
+                return True
+            start, stop = picking.view_ray(
+                camera, size, picking.project(camera, size, point[None])[0]
+            )
+            hit = solid.first_hit(start, stop)
+            slack = 1e-3 * float(np.linalg.norm(np.ptp(geometry.vertices, axis=0)))
+            return hit is None or bool(
+                np.linalg.norm(hit[1] - start) >= np.linalg.norm(point - start) - slack
+            )
+
+        if kind == "face" and surface is not None and solid is not None:
+            hit = solid.first_hit(*picking.view_ray(camera, size, click))
+            if hit is None:
+                return None
+            return snapping.face_positions(
+                local, surface.triangles, surface.face_tag, hit[0], parts
+            )
+        if surface is not None:
+            edges, keys = snapping.feature_edges(local, surface.triangles, surface.face_tag)
+        else:
+            assert isinstance(geometry, api.PolyRegion)
+            edges, keys = geometry.segments, geometry.edge_tag
+        if kind == "point":
+            corners = np.unique(edges)
+            away = np.linalg.norm(screen[corners] - click, axis=1)
+            for k in np.argsort(away):
+                if away[k] > _PICK_PIXELS:
+                    break
+                if visible(geometry.vertices[corners[k]]):
+                    return snapping.point_positions(local[corners[k]])
+            return None
+        groups = snapping.chains(local, edges, keys)
+        a, d = screen[edges[:, 0]], screen[edges[:, 1]] - screen[edges[:, 0]]
+        t = np.sum((click - a) * d, axis=1) / np.maximum(np.sum(d * d, axis=1), 1e-12)
+        t = np.clip(t, 0.0, 1.0)
+        away = np.linalg.norm(a + t[:, None] * d - click, axis=1)
+        for k in np.argsort(away):
+            if away[k] > _PICK_PIXELS:
+                break
+            start, stop = geometry.vertices[edges[k]]
+            if visible(start + t[k] * (stop - start)):
+                return snapping.edge_positions(local, edges, groups, int(k), parts)
+        if surface is None:  # a click inside a round hole of a flat shape
+            assert isinstance(geometry, api.PolyRegion)
+            return _hole_around(geometry, frame, local, edges, groups, camera, size, click, parts)
+        return None
 
     # -- projects --------------------------------------------------------------------------
     def _settings(self) -> dict[str, Any]:

@@ -147,7 +147,9 @@ def test_picking_sets_and_geometry(tmp_path: Path) -> None:
     front = _camera((1.0, 0.015, 0.01), (0, 0, 1))
     session.state["pick_mode"] = "partition"
     session.box_selection([200, 200, 200, 200], front, size)
-    assert float(session.state["bp_e1"]) == pytest.approx(40.0)  # mm
+    # The face seen is an end of the model, which is a grid line already.
+    assert session.state["bp_e1"] == ""
+    assert session.state["message"] == "There are already lines there"
 
 
 def test_project_and_view_ray_agree() -> None:

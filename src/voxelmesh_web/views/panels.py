@@ -375,6 +375,15 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     )
 
 
+# What a click can mean; in 2D "face" covers holes and edges of the flat shape. Written as
+# JavaScript with single quotes, so that it can sit in an HTML attribute.
+_PICK_KINDS_3D = (
+    "[{title:'Hole or flat face',value:'face'},{title:'Edge',value:'edge'},"
+    "{title:'Point',value:'point'}]"
+)
+_PICK_KINDS_2D = "[{title:'Hole or edge',value:'face'},{title:'Point',value:'point'}]"
+
+
 def _fixed_lines(actions: dict[str, Callable[..., Any]]) -> None:
     """The list of grid planes (lines in 2D) that cell faces must lie on, and how to add one."""
     _heading("Fixed grid planes", v_if="dimension >= 3")
@@ -437,7 +446,23 @@ def _fixed_lines(actions: dict[str, Callable[..., Any]]) -> None:
         _field("line_value", "Percentage", v_if="line_mode === 'percent'", suffix="%")
         _field("line_value", "Number of parts", v_if="line_mode === 'divide'")
         _button("Add", actions["add_line"], primary=True)
-        _pick("Add from a face", "partition", v_if="dimension >= 3")
+        _heading("Or pick on the model")
+        v3.VSelect(
+            v_model=("line_pick_kind",),
+            label="What to pick",
+            items=(f"dimension >= 3 ? {_PICK_KINDS_3D} : {_PICK_KINDS_2D}",),
+            hide_details=True,
+            **_DENSE,
+        )
+        _select(
+            "line_pick_parts",
+            "For a round feature, fix",
+            _options(
+                ("Centre and edges", "both"), ("Centre only", "centre"), ("Edges only", "edges")
+            ),
+            v_if="line_pick_kind !== 'point'",
+        )
+        _pick("Pick in the view", "partition")
 
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:

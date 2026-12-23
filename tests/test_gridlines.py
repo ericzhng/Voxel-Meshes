@@ -12,12 +12,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 pytest.importorskip("trame")
 pytest.importorskip("pyvista")
 
 from voxelmesh.geometry import shapes
 from voxelmesh.io.stl import write_stl
+from voxelmesh_web import picking, snapping
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.gridlines import line_warnings, new_positions
 from voxelmesh_web.render import Scene
@@ -119,3 +121,147 @@ def test_2d_lines_and_outside_warning() -> None:
     assert _drawn(session) == {"line_user2_0_0"}
     points = session.scene.plotter.renderer.actors["line_user2_0_0"].mapper.dataset.points
     np.testing.assert_allclose(points[:, 0], 0.05)  # a line across the shape at x = 50 mm
+
+
+_MODELS = Path(__file__).parents[1] / "examples" / "models"
+_SIZE = (900, 900)
+
+
+def _model(name: str, kind: str, **settings: object) -> Controller:
+    pytest.importorskip("gmsh")
+    session = Controller({}, Scene())
+    session.state.update(file_path=str(_MODELS / name), n="", h="5", node="grid", **settings)
+    session.state.update(line_pick_kind=kind)
+    session.load()
+    return session
+
+
+def _click(
+    session: Controller, point_mm: tuple[float, float, float], towards: tuple[float, ...]
+) -> None:
+    """Click the pixel of a point, looking at it from the direction ``towards``."""
+    target = np.array(point_mm) * 1e-3
+    out = np.array(towards, dtype=np.float64)
+    out /= np.linalg.norm(out)
+    camera = picking.client_camera(
+        {
+            "position": target + 0.5 * out,
+            "focalPoint": target,
+            "viewUp": (0.0, 1.0, 0.0),
+            "parallelProjection": True,
+            "parallelScale": 0.08,
+            "viewAngle": 30.0,
+        }
+    )
+    pixel: NDArray[np.float64] = picking.project(camera, _SIZE, target[None])[0]
+    session.state["pick_mode"] = "partition"
+    session.box_selection([pixel[0], pixel[0], pixel[1], pixel[1]], camera, _SIZE)
+
+
+def _lines_mm(session: Controller) -> tuple[list[float], ...]:
+    return tuple(
+        sorted(float(v) for v in str(session.state[f"bp_e{a}"]).split(",") if v.strip())
+        for a in (1, 2, 3)
+    )
+
+
+@pytest.mark.parametrize(
+    ("parts", "across"), [("both", [12, 20, 28]), ("centre", [20]), ("edges", [12, 28])]
+)
+def test_picking_the_rim_of_a_hole(parts: str, across: list[float]) -> None:
+    session = _model("plate_with_holes.step", "edge", line_pick_parts=parts)
+    _click(session, (28, 20, 10), (0, 0, 1))  # holes of radius 8 mm, one centred at (20, 20)
+    e1, e2, e3 = _lines_mm(session)
+    assert e1 == pytest.approx(across, abs=1e-3)
+    assert e2 == pytest.approx(across, abs=1e-3)
+    assert e3 == []
+    assert session.state["pick_mode"] == ""
+
+
+def test_picking_the_wall_inside_a_hole() -> None:
+    session = _model("plate_with_holes.step", "face")
+    _click(session, (28, 20, 9), (-0.4, 0, 1))  # seen through the opening
+    e1, e2, e3 = _lines_mm(session)
+    assert e1 == pytest.approx([12, 20, 28], abs=1e-3)
+    assert e2 == pytest.approx([12, 20, 28], abs=1e-3)
+    assert e3 == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "point", "expected"),
+    [
+        ("face", (50, 15, 40), ([], [], [40])),  # the top of the second step
+        ("edge", (50, 10, 40), ([], [10], [40])),  # its front edge
+        ("point", (10, 10, 40), ([10], [10], [40])),  # its corner
+    ],
+)
+def test_picking_a_face_an_edge_and_a_point(
+    kind: str, point: tuple[float, float, float], expected: tuple[list[float], ...]
+) -> None:
+    session = _model("stepped_pyramid.step", kind)
+    _click(session, point, (0, 0, 1))
+    for found, wanted in zip(_lines_mm(session), expected, strict=True):
+        assert found == pytest.approx(wanted, abs=1e-3)
+
+
+@pytest.mark.parametrize("point", [(100, 60, 0), (108, 60, 0)])  # inside a hole, on its rim
+def test_picking_a_hole_of_a_2d_shape(point: tuple[float, float, float]) -> None:
+    session = _model("plate_with_holes_2d.step", "face", dimension=2)
+    _click(session, point, (0, 0, 1))
+    e1, e2, _ = _lines_mm(session)
+    assert e1 == pytest.approx([92, 100, 108], abs=1e-3)
+    assert e2 == pytest.approx([52, 60, 68], abs=1e-3)
+
+
+def test_a_click_on_nothing_changes_nothing() -> None:
+    session = _model("stepped_pyramid.step", "edge")
+    _click(session, (170, 170, 0), (0, 0, 1))
+    assert _lines_mm(session) == ([], [], [])
+    assert session.state["pick_mode"] == "partition"  # still waiting for a click
+
+
+def test_a_curve_that_is_no_circle_is_refused() -> None:
+    t = np.linspace(0, 2 * np.pi, 64, endpoint=False)
+    points = np.column_stack([2 * np.cos(t), np.sin(t)])
+    edges = np.column_stack([np.arange(64), np.roll(np.arange(64), -1)])
+    groups = snapping.chains(points, edges, np.zeros(64, np.int64))
+    with pytest.raises(ValueError, match="neither straight nor a circle"):
+        snapping.edge_positions(points, edges, groups, 5)
+
+
+def test_fit_circle_on_an_arc() -> None:
+    t = np.linspace(0, 0.5 * np.pi, 12)
+    circle = snapping.fit_circle(np.column_stack([3 + 2 * np.cos(t), -1 + 2 * np.sin(t)]))
+    assert circle is not None
+    np.testing.assert_allclose(circle[0], [3, -1], atol=1e-9)
+    assert circle[1] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(("top", "message"), [(1.0, None), (0.8, "not")])
+def test_a_cylinder_gives_its_circle_but_a_cone_does_not(top: float, message: str | None) -> None:
+    t = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    ring = np.column_stack([np.cos(t), np.sin(t)])
+    points = np.vstack(
+        [np.column_stack([ring, np.zeros(40)]), np.column_stack([top * ring, np.ones(40)])]
+    )
+    i, j = np.arange(40), (np.arange(40) + 1) % 40
+    triangles = np.vstack([np.column_stack([i, j, j + 40]), np.column_stack([i, j + 40, i + 40])])
+    tags = np.zeros(len(triangles), np.int64)
+    if message:
+        with pytest.raises(ValueError, match=message):
+            snapping.face_positions(points, triangles, tags, 0)
+        return
+    found = snapping.face_positions(points, triangles, tags, 0)
+    assert found[0] == pytest.approx([-1, 0, 1], abs=1e-9)
+    assert found[1] == pytest.approx([-1, 0, 1], abs=1e-9)
+    assert 2 not in found
+
+
+def test_the_page_has_no_broken_attributes() -> None:
+    # A double quote inside an attribute value ends it early and blanks the whole page.
+    from voxelmesh_web.app import create_server
+
+    server, _ = create_server("voxelmesh-gridlines")
+    layout = str(server.state["trame__template_main"])
+    assert "Pick in the view" in layout
+    assert "dimension >= 3 ? [{title:" in layout

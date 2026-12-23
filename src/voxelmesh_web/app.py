@@ -448,6 +448,11 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
         session.guard(select)
 
+    @server.trigger("pick_click")
+    def on_click(selection: list[float], camera: dict[str, Any], size: list[int]) -> None:
+        with state:
+            on_box({"selection": selection, "camera": camera, "size": size})
+
     @server.trigger("download_cgns")
     def download_cgns() -> Any:
         try:
