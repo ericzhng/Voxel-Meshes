@@ -70,7 +70,11 @@ _SELECT_CONTROLS = [{"button": 1, "action": "Select"}, *_COMMON_CONTROLS]
 _STYLE = """
 .vm-tree .v-list-group__items .v-list-item { padding-inline-start: 28px !important; }
 .vm-tree .v-list-item__spacer { width: 12px !important; }
-.vm-tree .v-list-item { min-height: 32px !important; }
+.vm-tree .v-list-item {
+  min-height: 28px !important; margin-bottom: 0 !important;
+  padding-top: 0 !important; padding-bottom: 0 !important;
+}
+.vm-tree .v-list-item .v-icon { font-size: 20px; }
 /* The 3D canvas is cleared whenever it is resized, so the panel must not animate its width. */
 .v-navigation-drawer, .v-main { transition: none !important; }
 """
@@ -133,6 +137,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             "move_controls": _MOVE_CONTROLS,
             "select_controls": _SELECT_CONTROLS,
             "scale_lock": False,
+            "tree_folded": False,  # the model tree hidden, to give the form its height
             "grid_section": "preview",  # the open section of the Grid form
             "line_how": "value",  # fix lines by typing a position or by picking
             "seg_type": "uniform",

@@ -773,6 +773,27 @@ def _removable(
         )
 
 
+# The name of each tree node's form, as JavaScript that can sit in an HTML attribute.
+_NODE_TITLES = (
+    "({geometry:'Geometry',frame:'Reference plane',grid:'Grid',segments:'Segments',"
+    "zones:'Refinement',apply:'Meshing',results:'Results',sets:'Sets',save:'Export'})"
+)
+
+
+def _tree_fold() -> None:
+    """A bar that hides the tree; while hidden it says which form is shown."""
+    v3.VBtn(
+        "{{ tree_folded ? 'Steps: ' + " + _NODE_TITLES + "[node] : 'Steps' }}",
+        click="tree_folded = !tree_folded",
+        title="Show or hide the tree",
+        append_icon=("tree_folded ? 'mdi-chevron-down' : 'mdi-chevron-up'",),
+        variant="text",
+        size="small",
+        block=True,
+        classes="justify-space-between px-4",
+    )
+
+
 def _tree(actions: dict[str, Callable[..., Any]]) -> None:
     with v3.VList(
         v_model_opened=("tree_open",), density="compact", nav=True, classes="vm-tree py-1"
@@ -932,7 +953,9 @@ def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
         style="position:absolute;top:0;right:0;bottom:0;width:6px;cursor:col-resize;z-index:10",
     )
     with html.Div(classes="d-flex flex-column", style="height:100%"):
-        with html.Div(style="flex:0 0 auto;max-height:55%;overflow-y:auto"):
+        with html.Div(classes="py-1", style="flex:0 0 auto"):
+            _tree_fold()
+        with html.Div(v_show="!tree_folded", style="flex:0 0 auto;max-height:55%;overflow-y:auto"):
             _tree(actions)
         v3.VDivider()
         with html.Div(style="flex:1 1 0;overflow-y:auto"):
