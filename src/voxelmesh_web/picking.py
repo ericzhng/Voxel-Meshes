@@ -64,13 +64,13 @@ class Surface:
         count, size = polygons.shape[:2]
         points = vtkPoints()
         corners = np.ascontiguousarray(polygons.reshape(-1, 3))
-        points.SetData(numpy_to_vtk(corners, deep=1))  # type: ignore[no-untyped-call]
+        points.SetData(numpy_to_vtk(corners, deep=1))  # type: ignore[no-untyped-call, unused-ignore]
         cells = vtkCellArray()
         offsets = np.arange(count + 1, dtype=np.int64) * size
         ids = np.arange(count * size, dtype=np.int64)
         cells.SetData(
-            numpy_to_vtkIdTypeArray(offsets, deep=1),  # type: ignore[no-untyped-call]
-            numpy_to_vtkIdTypeArray(ids, deep=1),  # type: ignore[no-untyped-call]
+            numpy_to_vtkIdTypeArray(offsets, deep=1),  # type: ignore[no-untyped-call, unused-ignore]
+            numpy_to_vtkIdTypeArray(ids, deep=1),  # type: ignore[no-untyped-call, unused-ignore]
         )
         self._data = vtkPolyData()
         self._data.SetPoints(points)

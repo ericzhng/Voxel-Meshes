@@ -89,7 +89,7 @@ def slice_surface(
         along = surface.vertices @ unit
         raise ValueError(
             "the slice plane does not cut the body: along the normal the body spans "
-            f"{along.min() * 1e3:.4g} to {along.max() * 1e3:.4g} mm "
+            f"{np.min(along) * 1e3:.4g} to {np.max(along) * 1e3:.4g} mm "
             f"and the plane is at {float(np.dot(point, unit)) * 1e3:.4g} mm"
         )
     pairs = np.stack([f[cut][:, [0, 1]], f[cut][:, [1, 2]], f[cut][:, [2, 0]]], axis=1)

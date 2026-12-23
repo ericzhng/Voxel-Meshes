@@ -64,7 +64,7 @@ class TriSurface:
             raise ValueError("need vertices (V, 3) and at least one triangle (F, 3)")
         if not np.all(np.isfinite(v)):
             raise ValueError("vertex coordinates must be finite")
-        if f.min() < 0 or f.max() >= len(v):
+        if np.min(f) < 0 or np.max(f) >= len(v):
             raise ValueError("triangle index out of range")
         tag = np.zeros(len(f), np.int64) if face_tag is None else np.asarray(face_tag, np.int64)
         if tag.shape != (len(f),):

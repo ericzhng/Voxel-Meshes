@@ -271,7 +271,7 @@ def set_data(
         quads = points.reshape(-1, 4, 3)
         normals = np.cross(quads[:, 2] - quads[:, 0], quads[:, 3] - quads[:, 1])
         normals /= np.linalg.norm(normals, axis=1, keepdims=True)
-        lift = 0.02 * min(float(mesh.grid.sizes(a).min()) for a in range(mesh.dimension))
+        lift = 0.02 * min(float(np.min(mesh.grid.sizes(a))) for a in range(mesh.dimension))
         points = (quads + lift * normals[:, None, :]).reshape(-1, 3)
     cells = np.column_stack(
         [np.full(len(points) // size, size), np.arange(len(points)).reshape(-1, size)]
@@ -523,8 +523,8 @@ class Scene:
     ) -> None:
         """The fixed grid lines, reaching a little beyond the grid box so that they show."""
         dim = frame.dimension
-        margin = 0.05 * (high - low).max()
-        exact = 1e-6 * (high - low).max()
+        margin = 0.05 * np.max(high - low)
+        exact = 1e-6 * np.max(high - low)
         for a, (user, found) in enumerate(lines):
             wide_low, wide_high = low - margin, high + margin
             automatic = [v for v in found if all(abs(v - u) > exact for u in user)]

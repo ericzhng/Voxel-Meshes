@@ -34,7 +34,7 @@ def _straight_edges(
     out: list[set[float]] = [set() for _ in range(local.shape[1])]
     _, group = np.unique(keys, axis=0, return_inverse=True)
     group = group.reshape(-1)
-    for index in range(int(group.max(initial=-1)) + 1):
+    for index in range(int(np.max(group, initial=-1)) + 1):
         points = local[pairs[group == index].ravel()]
         centred = points - points.mean(axis=0)
         singular = np.linalg.svd(centred, compute_uv=False)

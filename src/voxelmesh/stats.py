@@ -66,8 +66,8 @@ def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> di
         "pinches_remaining": count_pinches(mesh.cell_mask),
         "components": count_components(mesh.cell_mask)[1],
         "volume": volume,
-        "cell_size_min": [float(s.min()) for s in sizes],
-        "cell_size_max": [float(s.max()) for s in sizes],
+        "cell_size_min": [float(np.min(s)) for s in sizes],
+        "cell_size_max": [float(np.max(s)) for s in sizes],
         "max_aspect_ratio": aspect,
         "max_grading": grading,
     }

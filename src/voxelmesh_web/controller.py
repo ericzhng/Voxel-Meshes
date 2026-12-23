@@ -522,7 +522,7 @@ class Controller:
         length = float(np.linalg.norm(normal))
         if not np.isfinite(length) or length == 0.0:
             raise ValueError("slice normal: expected a non-zero vector")
-        return normal / length
+        return np.asarray(normal / length, dtype=np.float64)
 
     def _slice_span(self, normal: NDArray[np.float64]) -> tuple[float, float] | None:
         """Range (m) of the model along ``normal``; ``None`` without a model file."""
@@ -530,7 +530,7 @@ class Controller:
         if surface is None:
             return None
         along = surface.vertices @ normal
-        return float(along.min()), float(along.max())
+        return float(np.min(along)), float(np.max(along))
 
     def _put_slice_plane(self, normal: NDArray[np.float64], offset: float) -> None:
         point = normal * offset
@@ -801,7 +801,7 @@ class Controller:
         size = high - low
         h = job.grid.h * 1e3 if job.grid.h else None
         if h is None and job.grid.n:
-            h = float(size.max()) / job.grid.n
+            h = float(np.max(size)) / job.grid.n
         rows = []
         ends = self._region_ends(job, frame)
         for a, (user, found) in enumerate(self._lines(job, frame)):
@@ -855,7 +855,7 @@ class Controller:
         if axis not in names:
             raise ValueError(f"there is no axis {axis}")
         local = frame.to_local(self.geometry.vertices)[:, names.index(axis)] * 1e3  # mm
-        low, high = float(local.min()), float(local.max())
+        low, high = float(np.min(local)), float(np.max(local))
         positions = new_positions(
             str(self.state["line_mode"]), str(self.state["line_value"]), low, high
         )
@@ -893,7 +893,7 @@ class Controller:
         if segment["axis"] not in names:
             raise ValueError(f"there is no axis {segment['axis']}")
         local = frame.to_local(self.geometry.vertices)[:, names.index(segment["axis"])] * 1e3  # mm
-        low, size = float(local.min()), float(local.max() - local.min())
+        low, size = float(np.min(local)), float(np.ptp(local))
         first, last = (
             parse_numbers(text, 1, label)[0] if str(text).strip() else default
             for text, label, default in ((start, "From", 0.0), (end, "To", size))
@@ -1094,7 +1094,7 @@ class Controller:
         if row is None:
             raise ValueError(f"there is no axis {axis}")
         a = int(axis[1:]) - 1
-        low = float(frame.to_local(geometry.vertices)[:, a].min())
+        low = float(np.min(frame.to_local(geometry.vertices)[:, a]))
         place = (float(frame.to_local(point[None])[0, a]) - low) * 1e3  # mm from the start
         for region in row["regions"]:
             first, last = region["value"].split(",")
@@ -1114,7 +1114,7 @@ class Controller:
         if not (start or end) or a >= frame.dimension:
             return None
         local = frame.to_local(self.geometry.vertices)[:, a]
-        low, high = float(local.min()), float(local.max())
+        low, high = float(np.min(local)), float(np.max(local))
         try:
             first = low + to_metres(start) if start else low
             last = low + to_metres(end) if end else high
@@ -1137,7 +1137,7 @@ class Controller:
             return  # a click on nothing
         added = []
         for axis, positions in sorted(found.items()):
-            low, high = float(local[:, axis].min()), float(local[:, axis].max())
+            low, high = float(np.min(local[:, axis])), float(np.max(local[:, axis]))
             exact = 1e-6 * (high - low)
             values = parse_numbers(self.state[f"bp_e{axis + 1}"])
             count = 0

@@ -113,9 +113,9 @@ def end_spacing(
         if not np.all(d > 0):
             return False
         ratio = d[1:] / d[:-1]
-        growth = max(ratio.max(), 1 / ratio.min()) if ratio.size else 1.0
+        growth = max(np.max(ratio), 1 / np.min(ratio)) if ratio.size else 1.0
         return bool(
-            d.max() <= limit * (1 + 1e-9)
+            np.max(d) <= limit * (1 + 1e-9)
             and d[0] <= ds0 * 1.05
             and d[-1] <= ds1 * 1.05
             and growth <= growth_max * (1 + 1e-6)

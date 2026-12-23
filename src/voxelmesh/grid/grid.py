@@ -214,7 +214,7 @@ def _blend(
             ends[side] = target
             length = float(pieces[j][-1])
             # A segment given coarser cells than the global size keeps them away from the jump.
-            largest = max(h, float(d.max()))
+            largest = max(h, float(np.max(d)))
             try:
                 new = spacing.end_spacing(length, ends[0], ends[1], growth, largest)
             except ValueError:  # no tanh stretching fits: grow geometrically instead

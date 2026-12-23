@@ -71,7 +71,7 @@ def winding_number(
     for rows in _clusters(centres):
         size = np.linalg.norm(areas[rows], axis=1)
         centre = (size[:, None] * centres[rows]).sum(axis=0) / max(size.sum(), 1e-300)
-        radius = float(np.linalg.norm(corners[rows] - centre, axis=2).max())
+        radius = float(np.max(np.linalg.norm(corners[rows] - centre, axis=2)))
         offset = centre - points
         distance = np.linalg.norm(offset, axis=1)
         far = distance > _FAR * radius

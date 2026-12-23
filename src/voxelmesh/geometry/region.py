@@ -40,7 +40,7 @@ class PolyRegion:
         v, s = self.vertices, self.segments
         if v.ndim != 2 or v.shape[1] != 3 or s.ndim != 2 or s.shape[1] != 2 or len(s) < 3:
             raise ValueError("need vertices (V, 3) and at least three segments (S, 2)")
-        if not np.all(np.isfinite(v)) or s.min() < 0 or s.max() >= len(v):
+        if not np.all(np.isfinite(v)) or np.min(s) < 0 or np.max(s) >= len(v):
             raise ValueError("non-finite coordinates or segment index out of range")
         out_degree = np.bincount(s[:, 0], minlength=len(v))
         if not np.array_equal(out_degree, np.bincount(s[:, 1], minlength=len(v))):

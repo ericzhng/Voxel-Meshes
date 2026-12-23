@@ -57,7 +57,7 @@ class _Context:
     @cached_property
     def face_tags(self) -> Ids:
         grid = self.mesh.grid
-        spacing = 0.5 * min(float(grid.sizes(a).min()) for a in range(grid.dimension))
+        spacing = 0.5 * min(float(np.min(grid.sizes(a))) for a in range(grid.dimension))
         return nearest_tags(
             self.faces.centroids(grid),
             self.faces.normals(),
