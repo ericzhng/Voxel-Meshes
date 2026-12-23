@@ -31,6 +31,7 @@ from voxelmesh_web.state import (
     REFERENCE_TILT_ITEMS,
     WINDOW_KEYS,
     default_state,
+    fit_reference,
     formula_region,
     mesh_dimension,
 )
@@ -81,6 +82,7 @@ _FORM_KEYS = (
     "ref_plane",
     "ref_tilt_axis",
     "ref_tilt",
+    "ref_line",
     "ref_spin",
     "h",
     "n",
@@ -313,9 +315,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         # The tilt axis must lie in the plane.
         if ref_plane not in REFERENCE_TILT_ITEMS:
             return
-        state.ref_tilt_axis_items = REFERENCE_TILT_ITEMS[ref_plane]
-        if state.ref_tilt_axis not in ref_plane:
-            state.ref_tilt_axis = ref_plane[0]
+        state.ref_tilt_axis_items = state.ref_line_items = REFERENCE_TILT_ITEMS[ref_plane]
+        for key, value in fit_reference(ref_plane, state.ref_tilt_axis, state.ref_line).items():
+            state[key] = value
 
     @state.change("source", "model_dim", "slice_enabled")
     def on_model_kind(**_: Any) -> None:

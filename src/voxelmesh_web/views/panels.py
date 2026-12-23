@@ -65,8 +65,8 @@ def _button(label: str, click: Any, primary: bool = False, **extra: Any) -> None
     )
 
 
-def _heading(text: str) -> None:
-    html.Div(text, classes="text-overline text-medium-emphasis mt-2")
+def _heading(text: str, **extra: Any) -> None:
+    html.Div(text, classes="text-overline text-medium-emphasis mt-2", **extra)
 
 
 def _note(text: str, **extra: Any) -> None:
@@ -293,31 +293,31 @@ def _formula_inputs() -> None:
 
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note(
-        "The reference line (2D) or plane (3D) gives the direction of the voxel mesh. The model "
-        "is not turned; the grid follows the reference."
-    )
-    _select(
-        "ref_plane",
-        "Start from the plane",
-        _options(
-            ("xy plane (normal z)", "xy"),
-            ("yz plane (normal x)", "yz"),
-            ("zx plane (normal y)", "zx"),
-        ),
+        "The reference gives the direction of the voxel mesh. The model is not turned; the grid "
+        "follows the reference."
     )
     with html.Div(v_if="dimension >= 3"):
-        _heading("Tilt out of the plane")
+        _heading("Reference plane")
+        _select(
+            "ref_plane",
+            "Start from the plane",
+            _options(("xy plane", "xy"), ("yz plane", "yz"), ("xz plane", "zx")),
+        )
         _select("ref_tilt_axis", "Tilt about", REFERENCE_TILT_ITEMS["xy"])
         _field(
             "ref_tilt",
             "Tilt (deg)",
-            "Turns the plane about that axis (right-hand rule), so it cuts through the model.",
+            "Turns the plane out of itself about that axis (right-hand rule), so it cuts "
+            "through the model.",
         )
+    _heading("Meshing direction", v_if="dimension >= 3")
+    _heading("Reference line", v_if="dimension < 3")
+    _select("ref_line", "Starts along", REFERENCE_TILT_ITEMS["xy"])
     _field(
         "ref_spin",
-        "Spin (deg)",
-        "Turns the grid direction e₁ counter-clockwise within the plane. 0 gives e₁ along x, y "
-        "or z for the xy, yz or zx plane.",
+        "Angle (deg)",
+        "Deviation of the dotted line from that axis, counter-clockwise. In 3D the line lies "
+        "in the tilted plane.",
     )
 
 

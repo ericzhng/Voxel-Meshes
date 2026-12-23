@@ -1038,7 +1038,13 @@ def test_reference_tilts_out_of_its_plane_then_spins(
     normal: tuple[float, ...],
     direction: tuple[float, ...],
 ) -> None:
-    state = {"ref_plane": plane, "ref_tilt_axis": about, "ref_tilt": tilt, "ref_spin": spin}
+    state = {
+        "ref_plane": plane,
+        "ref_tilt_axis": about,
+        "ref_line": plane[0],
+        "ref_tilt": tilt,
+        "ref_spin": spin,
+    }
     n, d = reference_frame(state)
     np.testing.assert_allclose(n, normal, atol=1e-12)
     np.testing.assert_allclose(d, direction, atol=1e-12)
@@ -1053,7 +1059,13 @@ def test_reference_of_a_2d_job_ignores_the_tilt() -> None:
 
 
 def test_reference_tilt_axis_must_lie_in_the_plane() -> None:
-    state = {"ref_plane": "xy", "ref_tilt_axis": "z", "ref_tilt": "10", "ref_spin": "0"}
+    state = {
+        "ref_plane": "xy",
+        "ref_tilt_axis": "z",
+        "ref_line": "x",
+        "ref_tilt": "10",
+        "ref_spin": "0",
+    }
     with pytest.raises(ValueError, match="axis in the xy plane"):
         reference_frame(state)
 
@@ -1071,7 +1083,13 @@ def test_reference_tilt_axis_must_lie_in_the_plane() -> None:
 def test_reference_survives_a_project_round_trip(
     plane: str, about: str, tilt: str, spin: str
 ) -> None:
-    state = {"ref_plane": plane, "ref_tilt_axis": about, "ref_tilt": tilt, "ref_spin": spin}
+    state = {
+        "ref_plane": plane,
+        "ref_tilt_axis": about,
+        "ref_line": plane[0],
+        "ref_tilt": tilt,
+        "ref_spin": spin,
+    }
     normal, direction = reference_frame(state)
     back = _reference_of({"normal": normal, "direction": direction})
     again = reference_frame(back)
@@ -1145,3 +1163,53 @@ def test_tilted_reference_plane_cuts_through_the_model(tmp_path: Path) -> None:
     assert (corners - corners.mean(axis=0)) @ normal == pytest.approx(0.0, abs=1e-9)  # a plane
     centre = np.array([0.02, 0.015, 0.01])
     assert (corners.mean(axis=0) - centre) @ normal == pytest.approx(0.0, abs=2e-3)  # through it
+
+
+@pytest.mark.parametrize(
+    ("plane", "line", "tilt", "spin", "direction"),
+    [
+        ("xy", "y", "0", "0", (0, 1, 0)),
+        ("xy", "y", "0", "30", (-_S30, _C30, 0)),  # counter-clockwise from the y axis
+        ("xy", "x", "0", "30", (_C30, _S30, 0)),
+        ("xy", "y", "30", "0", (0, _C30, _S30)),  # the y axis tilted with the plane about x
+        ("zx", "x", "0", "0", (1, 0, 0)),
+    ],
+)
+def test_meshing_direction_starts_along_a_plane_axis(
+    plane: str, line: str, tilt: str, spin: str, direction: tuple[float, ...]
+) -> None:
+    state = {
+        "ref_plane": plane,
+        "ref_tilt_axis": "x",
+        "ref_line": line,
+        "ref_tilt": tilt,
+        "ref_spin": spin,
+    }
+    np.testing.assert_allclose(reference_frame(state)[1], direction, atol=1e-12)
+
+
+def test_meshing_direction_must_start_in_the_plane() -> None:
+    state = {
+        "ref_plane": "xy",
+        "ref_tilt_axis": "x",
+        "ref_line": "z",
+        "ref_tilt": "0",
+        "ref_spin": "0",
+    }
+    with pytest.raises(ValueError, match="axis in the xy plane"):
+        reference_frame(state)
+
+
+def test_the_2d_reference_line_is_dotted() -> None:
+    session = Controller({})
+    session.state.update(source="implicit", dimension=2, h="10", ref_line="y", ref_spin="10")
+    session.scene = Scene()
+    session.load()
+    points = session.scene.plotter.renderer.actors["reference2"].mapper.dataset.points
+    assert len(points) > 20  # many short pieces with gaps, not one segment
+    along = points[-1] - points[0]
+    np.testing.assert_allclose(
+        along / np.linalg.norm(along),
+        [-np.sin(np.radians(10)), np.cos(np.radians(10)), 0],
+        atol=1e-6,
+    )

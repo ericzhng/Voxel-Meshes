@@ -92,6 +92,14 @@ def _plane(
     return pv.PolyData(frame.to_global(ends), lines=[2, 0, 1])
 
 
+def _dashed(start: NDArray[np.float64], end: NDArray[np.float64], dashes: int = 30) -> pv.PolyData:
+    """A dotted line from ``start`` to ``end``: ``dashes`` short segments with gaps between."""
+    points = start + (end - start) * np.linspace(0.0, 1.0, 2 * dashes)[:, None]
+    ids = np.arange(2 * dashes).reshape(-1, 2)
+    lines = np.column_stack([np.full(dashes, 2), ids])
+    return pv.PolyData(points, lines=lines.ravel())
+
+
 def reference_grid(
     low: NDArray[np.float64], high: NDArray[np.float64], step: float
 ) -> NDArray[np.float64]:
@@ -498,20 +506,22 @@ class Scene:
                     shape = _plane(frame, low, high, a, value)
                     self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
         a = dim - 1  # perpendicular to e3 (3D) or e2 (2D): the line or plane is along e1
-        style = {"opacity": 0.3} if dim == 3 else {"line_width": 3.0}
-        where = 0.5 * (low[a] + high[a]) if dim == 3 else low[a]
-        self._put(
-            f"reference{dim}",
-            _plane(frame, low, high, a, where),
-            color=_REFERENCE_COLOR,
-            lighting=False,
-            **style,
-        )
         if dim == 3:
+            self._put(
+                "reference3",
+                _plane(frame, low, high, a, 0.5 * (low[a] + high[a])),
+                color=_REFERENCE_COLOR,
+                lighting=False,
+                opacity=0.3,
+            )
             mid = 0.5 * (low + high)
-            ends = np.array([[low[0], mid[1], mid[2]], [high[0], mid[1], mid[2]]])
-            along = pv.PolyData(frame.to_global(ends), lines=[2, 0, 1])
-            self._put("reference_e1", along, color=_REFERENCE_COLOR, line_width=3.0, lighting=False)
+            ends = frame.to_global(np.array([[low[0], mid[1], mid[2]], [high[0], mid[1], mid[2]]]))
+        else:
+            ends = frame.to_global(np.array([[low[0], low[1]], [high[0], low[1]]]))
+        name = "reference_e1" if dim == 3 else "reference2"  # the dotted meshing direction
+        self._put(
+            name, _dashed(ends[0], ends[1]), color=_REFERENCE_COLOR, line_width=3.0, lighting=False
+        )
 
     def show_mesh(
         self,

@@ -64,6 +64,7 @@ def default_state() -> dict[str, Any]:
         "ref_plane": "xy",
         "ref_tilt_axis": "x",
         "ref_tilt": "0",
+        "ref_line": "x",
         "ref_spin": "0",
         "h": "",
         "n": "40",
@@ -146,6 +147,16 @@ REFERENCE_TILT_ITEMS = {
 _UNIT = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 
 
+def fit_reference(plane: str, tilt_axis: str, line: str) -> dict[str, str]:
+    """Reference keys for ``plane`` that keep the tilt axis and line start if they fit in it."""
+    inside = _REFERENCE_PLANES[plane][:2]
+    return {
+        "ref_plane": plane,
+        "ref_tilt_axis": tilt_axis if tilt_axis in inside else inside[0],
+        "ref_line": line if line in inside else inside[0],
+    }
+
+
 def _turn(vector: NDArray[np.float64], axis: NDArray[np.float64], degrees: float) -> Any:
     """``vector`` turned counter-clockwise about the unit ``axis`` (Rodrigues)."""
     c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
@@ -159,11 +170,13 @@ def reference_frame(
 
     The reference starts as one of the global planes (xy, yz or zx). It is tilted out of that
     plane by turning it about one of its own axes, then ``e1`` is spun about the new normal.
-    Spin 0 gives ``e1`` along x for xy, y for yz and z for zx. The model itself is never turned.
+    The meshing direction ``e1`` is a line in that plane. It starts along one of the plane's
+    own axes (tilted with it) and is then spun by an angle from there about the normal. The
+    model itself is never turned.
 
     Args:
-        state: Mapping with ``ref_plane``, ``ref_tilt_axis`` (an axis lying in the plane),
-            ``ref_tilt`` and ``ref_spin`` (deg, counter-clockwise by the right-hand rule).
+        state: Mapping with ``ref_plane``, ``ref_tilt_axis`` and ``ref_line`` (axes lying in the
+            plane), ``ref_tilt`` and ``ref_spin`` (deg, counter-clockwise by the right-hand rule).
         tilted: Whether to apply the tilt; a 2D reference stays in its plane and only spins.
 
     Returns:
@@ -175,18 +188,22 @@ def reference_frame(
     plane = state["ref_plane"]
     if plane not in _REFERENCE_PLANES:
         raise ValueError("choose the plane of the reference")
-    first, _, third = (np.array(_UNIT[k]) for k in _REFERENCE_PLANES[plane])
-    (spin,) = parse_numbers(state["ref_spin"], 1, "spin")
+    in_plane = _REFERENCE_PLANES[plane][:2]
+    first, third = np.array(_UNIT[in_plane[0]]), np.array(_UNIT[_REFERENCE_PLANES[plane][2]])
+    line = state["ref_line"]
+    if line not in in_plane:
+        raise ValueError(f"the direction starts along an axis in the {plane} plane")
+    (spin,) = parse_numbers(state["ref_spin"], 1, "angle")
     tilt = 0.0
     axis = first
     if tilted:
         (tilt,) = parse_numbers(state["ref_tilt"], 1, "tilt")
         name = state["ref_tilt_axis"]
-        if name not in _REFERENCE_PLANES[plane][:2]:
+        if name not in in_plane:
             raise ValueError(f"tilt about an axis in the {plane} plane")
         axis = np.array(_UNIT[name])
     normal = _turn(third, axis, tilt)
-    direction = _turn(_turn(first, axis, tilt), normal, spin)
+    direction = _turn(_turn(np.array(_UNIT[line]), axis, tilt), normal, spin)
     for v in (normal, direction):
         v[np.abs(v) < 1e-15] = 0.0
     return [float(x) + 0.0 for x in normal], [float(x) + 0.0 for x in direction]
@@ -595,6 +612,7 @@ def _reference_of(frame: Mapping[str, Any]) -> dict[str, str]:
     return {
         "ref_plane": plane,
         "ref_tilt_axis": names[0 if use_u else 1],
+        "ref_line": names[0],
         "ref_tilt": f"{tilt + 0.0:.9g}",
         "ref_spin": f"{spin + 0.0:.9g}",
     }

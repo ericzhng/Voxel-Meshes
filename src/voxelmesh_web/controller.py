@@ -34,6 +34,7 @@ from voxelmesh_web.render import (
 from voxelmesh_web.state import (
     FORMULA_KEYS,
     default_state,
+    fit_reference,
     job_from_state,
     mesh_dimension,
     parse_numbers,
@@ -414,7 +415,13 @@ class Controller:
             None,
         )
         if axis is not None:
-            self.state["ref_plane"] = {"x": "yz", "y": "zx", "z": "xy"}[axis]
+            fit = fit_reference(
+                {"x": "yz", "y": "zx", "z": "xy"}[axis],
+                self.state["ref_tilt_axis"],
+                self.state["ref_line"],
+            )
+            for key, value in fit.items():
+                self.state[key] = value
 
     def sync_slice(self) -> None:
         """Show the plane cut as a position along its normal within the model's extent."""
