@@ -12,7 +12,6 @@ import contextlib
 import copy
 import dataclasses
 import logging
-import tempfile
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -54,6 +53,7 @@ from voxelmesh_web.state import (
     to_metres,
     to_mm,
 )
+from voxelmesh_web.workspace import Workspace
 
 _log = logging.getLogger(__name__)
 
@@ -99,6 +99,7 @@ VIEW_KEYS = (
 # Statistics in SI units that the table shows in millimetres: name -> (power of the length, suffix).
 # Measured: 747 MB for 256^3 cells, structured layout without compression.
 _CGNS_BYTES_PER_CELL = 45
+_MAX_SETTINGS_BYTES = 1 << 20
 _STAT_UNITS = {
     "cell_size_min": (1, "mm"),
     "cell_size_max": (1, "mm"),
@@ -288,6 +289,7 @@ class Controller:
         state: MutableMapping[str, Any],
         scene: Scene | None = None,
         refresh: Callable[[], None] | None = None,
+        workspace: Workspace | None = None,
     ) -> None:
         """Bind to a state mapping; ``scene`` and ``refresh`` are omitted in headless use."""
         self.state = state
@@ -301,9 +303,11 @@ class Controller:
         self._loaded: tuple[Any, ...] = ()
         self._tessellation: tuple[tuple[Any, ...], api.TriSurface] | None = None
         self._face_ids: tuple[str, list[int]] | None = None
-        self.upload_dir = Path(tempfile.mkdtemp(prefix="voxelmesh-"))
-        self.projects = project.projects_dir()
+        self.workspace = workspace or Workspace.create()
+        self.upload_dir = self.workspace.uploads
+        self.projects = self.workspace.projects
         state["projects_dir"] = str(self.projects)
+        state["hosted"] = self.workspace.hosted
         self._saved = self._snapshot()
 
     # -- helpers ---------------------------------------------------------------------------
@@ -315,6 +319,18 @@ class Controller:
         except (OSError, ValueError, yaml.YAMLError) as exc:
             _log.warning("%s", exc)
             self.state["error"] = str(exc)
+
+    def _job(self) -> api.MeshJob:
+        """The job of the page's settings, with a model the session may open."""
+        job = job_from_state(self.state)
+        if job.input.path is not None:
+            self.workspace.check(job.input.path)
+        return job
+
+    def _model_path(self) -> str:
+        """The model file of the page's settings, checked; empty without one."""
+        path = str(self.state["file_path"]).strip()
+        return self.workspace.check(path) if path else ""
 
     def _geometry_key(self) -> tuple[Any, ...]:
         return tuple(self.state[k] for k in GEOMETRY_KEYS)
@@ -348,7 +364,7 @@ class Controller:
                     surface=self._tessellated(),
                 )
             try:
-                job = job_from_state(self.state)
+                job = self._job()
                 frame = api.make_frame(job.frame, self.geometry)
                 # The guides stay in the untilted plane: the reference moves, the frame does not.
                 view = self._view_frame(job, frame)
@@ -420,7 +436,7 @@ class Controller:
         s = self.state
         key = (s["file_path"], s["chord_tolerance"], s["scale_x"], s["scale_y"], s["scale_z"])
         if self._tessellation is None or self._tessellation[0] != key:
-            spec = job_from_state(self.state).input
+            spec = self._job().input
             assert spec.path is not None
             surface = api.load_surface(spec.path, spec.units, spec.chord_tolerance)
             factors = np.asarray(spec.scale, dtype=np.float64)
@@ -550,7 +566,7 @@ class Controller:
     def load(self) -> None:
         """Load and check the geometry of the current input settings."""
         self._update_cad_faces()
-        job = job_from_state(self.state)
+        job = self._job()
         try:
             geometry = api.load_geometry(job, check=False)
         except ValueError:
@@ -692,8 +708,8 @@ class Controller:
         cut. A file with a single face lists just that face; one with several also offers all of
         them, each as a material.
         """
-        path = str(self.state["file_path"]).strip()
         flat = self.state["source"] == "file" and self.state["model_dim"] == 2
+        path = self._model_path() if flat else ""
         ids: list[int] = []
         if flat and Path(path).suffix.lower() in api.CAD_SUFFIXES and Path(path).is_file():
             if self._face_ids is None or self._face_ids[0] != path:
@@ -735,7 +751,7 @@ class Controller:
         assert self.scene is not None
         axes = np.eye(3)
         if self.geometry is not None:
-            frame = api.make_frame(job_from_state(self.state).frame, self.geometry)
+            frame = api.make_frame(self._job().frame, self.geometry)
             if frame.dimension == 2 and not self._slice_preview():
                 self.scene.look_at(frame)
                 return
@@ -804,7 +820,7 @@ class Controller:
         """Update the spacing plot and cell estimate."""
         if self.geometry is None:
             return
-        job = job_from_state(self.state)
+        job = self._job()
         frame = api.make_frame(job.frame, self.geometry)
         self._list_lines(job, frame)  # first: the grid may refuse the settings
         grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
@@ -934,7 +950,7 @@ class Controller:
         """
         if self.geometry is None:
             raise ValueError("load a model first")
-        job = job_from_state(self.state)
+        job = self._job()
         frame = api.make_frame(job.frame, self.geometry)
         axis = str(self.state["line_axis"])
         names = [f"e{a + 1}" for a in range(frame.dimension)]
@@ -974,7 +990,7 @@ class Controller:
         """
         if self.geometry is None:
             raise ValueError("load a model first")
-        frame = api.make_frame(job_from_state(self.state).frame, self.geometry)
+        frame = api.make_frame(self._job().frame, self.geometry)
         names = [f"e{a + 1}" for a in range(frame.dimension)]
         if segment["axis"] not in names:
             raise ValueError(f"there is no axis {segment['axis']}")
@@ -1028,7 +1044,7 @@ class Controller:
         """Job to run, reloading the geometry if the input settings changed."""
         if self.needs_load():
             self.load()
-        return job_from_state(self.state)
+        return self._job()
 
     def finish(self, result: api.MeshResult) -> None:
         """Show a finished run."""
@@ -1057,10 +1073,10 @@ class Controller:
         if solids:
             assert self.geometry is not None
             try:
-                names, numbers = api.material_table(job_from_state(self.state), self.geometry)
+                names, numbers = api.material_table(self._job(), self.geometry)
             except ValueError:  # the materials name bodies of another model
                 self.state["materials"] = []
-                names, numbers = api.material_table(job_from_state(self.state), self.geometry)
+                names, numbers = api.material_table(self._job(), self.geometry)
         else:
             self.state["materials"] = []
         self.state["solid_rows"] = [
@@ -1095,7 +1111,7 @@ class Controller:
                 for s in self.state["sets"]
             ]
         try:
-            job_from_state(self.state)
+            self._job()
         except ValueError:
             self.state["materials"], self.state["sets"] = before
             self.state["solid_rows"] = [dict(row) for row in self.state["solid_rows"]]
@@ -1114,7 +1130,7 @@ class Controller:
     def refresh_sets(self) -> None:
         """Re-evaluate the set rules on the current mesh."""
         if self.result is not None:
-            self.result = api.update_sets(self.result, job_from_state(self.state))
+            self.result = api.update_sets(self.result, self._job())
             self.finish(self.result)
 
     def _append_set(self, name: str, kind: str, select: dict[str, Any]) -> None:
@@ -1125,7 +1141,7 @@ class Controller:
         before = list(self.state["sets"])
         self.state["sets"] = [*before, {"name": name, "kind": kind, "select": select, "count": 0}]
         try:
-            job_from_state(self.state)
+            self._job()
             self.refresh_sets()
         except ValueError:
             self.state["sets"] = before
@@ -1217,7 +1233,7 @@ class Controller:
         geometry = self.geometry
         if geometry is None:
             raise ValueError("load a model first")
-        frame = api.make_frame(job_from_state(self.state).frame, geometry)
+        frame = api.make_frame(self._job().frame, geometry)
         start, stop = picking.view_ray(camera, size, click)
         ray = stop - start
         if isinstance(geometry, api.TriSurface):
@@ -1274,7 +1290,7 @@ class Controller:
         geometry = self.geometry
         if geometry is None:
             raise ValueError("load a model first")
-        frame = api.make_frame(job_from_state(self.state).frame, geometry)
+        frame = api.make_frame(self._job().frame, geometry)
         local = frame.to_local(geometry.vertices)
         found = self._picked_positions(geometry, frame, camera, size, np.asarray(pixel))
         if found is None:
@@ -1460,9 +1476,8 @@ class Controller:
         if taken and not overwrite:
             return False
         model = None
-        path = str(self.state["file_path"]).strip()
-        if self.state["source"] == "file" and path:
-            model = Path(path)
+        if self.state["source"] == "file" and str(self.state["file_path"]).strip():
+            model = Path(self._model_path())
         content = project.Project(
             settings=self._settings(),
             view={key: self.state[key] for key in VIEW_KEYS},
@@ -1533,10 +1548,11 @@ class Controller:
         if self.result is None:
             raise ValueError("apply the mesh first")
         # Export settings may have changed since meshing.
-        return api.update_sets(self.result, job_from_state(self.state))
+        return api.update_sets(self.result, self._job())
 
     def save(self) -> None:
         """Write the CGNS file and the project YAML next to it."""
+        self.workspace.require_local("Saving by path")
         result = self._require_result()
         path = Path(str(self.state["save_path"]))
         api.export(result, str(path))
@@ -1565,7 +1581,30 @@ class Controller:
 
     def open_project(self, path: Path | str) -> None:
         """Restore the settings of a project file and load its model."""
+        self.workspace.require_local("Reading a settings file by path")
         job = api.load_project(path)
         for key, value in state_from_job(job).items():
+            self.state[key] = value
+        self.load()
+
+    def upload_settings(self, content: bytes) -> None:
+        """Restore the settings of an uploaded project file, keeping the model that is open.
+
+        A path named in the file is ignored: it means nothing on this server.
+
+        Raises:
+            ValueError: If the file is not a project file or is too large.
+        """
+        if len(content) > _MAX_SETTINGS_BYTES:
+            raise ValueError("the settings file is too large")
+        target = self.upload_dir / "settings.yaml"
+        target.write_bytes(content)
+        model = self._model_path()
+        values = state_from_job(api.load_project(target))
+        if values["source"] == "file":
+            if not model:
+                raise ValueError("open the model first, then read its settings")
+            values["file_path"], values["model_dim"] = model, self.state["model_dim"]
+        for key, value in values.items():
             self.state[key] = value
         self.load()

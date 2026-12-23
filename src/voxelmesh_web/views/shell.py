@@ -132,7 +132,11 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
                 v3.VListItem(title="Mesh (CGNS)", click=DOWNLOAD_CGNS)
                 v3.VListItem(title="Mesh, compact (HDF5)", click=DOWNLOAD_H5)
                 v3.VListItem(title="Project settings (YAML)", click=DOWNLOAD_PROJECT)
-                v3.VListItem(title="Save mesh on this computer...", click="node = 'save'")
+                v3.VListItem(
+                    title="Save mesh on this computer...",
+                    click="node = 'save'",
+                    v_if="!hosted",
+                )
 
 
 def _project_menu(actions: dict[str, Callable[..., Any]]) -> None:

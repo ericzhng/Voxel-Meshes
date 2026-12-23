@@ -748,12 +748,23 @@ def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _button("Mesh (CGNS)", DOWNLOAD_CGNS, disabled=("!stats.length",))
     _button("Mesh, compact (.h5)", DOWNLOAD_H5, disabled=("!stats.length",))
     _button("Project settings", DOWNLOAD_PROJECT, disabled=("!stats.length",))
-    _heading("Save on this computer")
-    _field("save_path", "Mesh file")
-    _button("Save", actions["save"], primary=True, disabled=("!stats.length",))
-    _heading("Read settings from a file")
-    _field("project_path", "Settings file (.yaml)")
-    _button("Read settings", actions["open_project"])
+    with html.Div(v_if="!hosted"):
+        _heading("Save on this computer")
+        _field("save_path", "Mesh file")
+        _button("Save", actions["save"], primary=True, disabled=("!stats.length",))
+        _heading("Read settings from a file")
+        _field("project_path", "Settings file (.yaml)")
+        _button("Read settings", actions["open_project"])
+    with html.Div(v_if="hosted"):
+        _heading("Read settings from a file")
+        _note("Open the model first, then choose a settings file (.yaml) saved for it.")
+        v3.VFileInput(
+            v_model=("settings_upload", None),
+            label="Settings file",
+            accept=".yaml,.yml",
+            density="compact",
+            hide_details=True,
+        )
 
 
 def _leaf(title: str, node: str, icon: str, done: str = "", **extra: Any) -> None:

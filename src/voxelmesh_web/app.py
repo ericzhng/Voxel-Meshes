@@ -159,6 +159,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             "zone_d_min": "0",
             "zone_d_max": "",
             "project_path": "",
+            "settings_upload": None,
             "formula_preview": formula_region(default_state())[0],
             "formula_math": to_mathml(formula_region(default_state())[0]),
         }
@@ -397,6 +398,16 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             session.guard(lambda: session.upload(file_name, bytes(content)))
             # Clear the input so the name is not repeated and the same file can be sent again.
             state.upload = None
+
+    @state.change("settings_upload")
+    def on_settings_upload(settings_upload: Any = None, **_: Any) -> None:
+        if settings_upload:
+            content = ClientFile(settings_upload).content
+            if content is None:
+                state.error = "The settings file could not be read"
+                return
+            session.guard(lambda: session.upload_settings(bytes(content)))
+            state.settings_upload = None
 
     scales = {"scale_x": "1", "scale_y": "1", "scale_z": "1"}
 
