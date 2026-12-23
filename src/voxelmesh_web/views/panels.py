@@ -625,38 +625,49 @@ def _tree(actions: dict[str, Callable[..., Any]]) -> None:
 
 
 # Drag the strip at the right edge of the drawer to change its width (state ``drawer_width``);
-# a double click puts it back. The 3D view is told to resize while the edge moves.
+# a double click puts it back. While dragging only a guide line moves: the 3D canvas is cleared
+# every time it is resized, so it is resized once, when the strip is let go.
 _RESIZE_SCRIPT = """
 (() => {
   const least = 240, start = __START__;
-  let drag = false, pending = false;
-  const resize = () => {
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(() => { pending = false; window.dispatchEvent(new Event("resize")); });
-  };
-  const set = (w) => {
+  let drag = false, width = start;
+  const guide = () => document.getElementById("drawer-guide");
+  const limit = (x) => Math.min(Math.max(x, least), window.innerWidth * 0.6);
+  const apply = (w) => {
     const t = window.trame;
     if (t && t.state) t.state.set("drawer_width", Math.round(w));
-    resize();
+    // The view watches its own size; this only makes sure it draws again afterwards.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const view = t && t.refs && t.refs.view;
+      if (view && view.resize) view.resize();
+    }));
   };
   document.addEventListener("mousedown", (e) => {
     if (!e.target || e.target.id !== "drawer-handle") return;
     drag = true;
     document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+    const g = guide();
+    if (g) { g.style.left = e.clientX + "px"; g.style.display = "block"; }
     e.preventDefault();
   });
   document.addEventListener("dblclick", (e) => {
-    if (e.target && e.target.id === "drawer-handle") set(start);
+    if (e.target && e.target.id === "drawer-handle") apply(start);
   });
   window.addEventListener("mousemove", (e) => {
-    if (drag) set(Math.min(Math.max(e.clientX, least), window.innerWidth * 0.6));
+    if (!drag) return;
+    width = limit(e.clientX);
+    const g = guide();
+    if (g) g.style.left = width + "px";
   });
   window.addEventListener("mouseup", () => {
     if (!drag) return;
     drag = false;
     document.body.style.userSelect = "";
-    resize();
+    document.body.style.cursor = "";
+    const g = guide();
+    if (g) g.style.display = "none";
+    apply(width);
   });
 })();
 """
@@ -680,6 +691,13 @@ def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
         ("save", "Export", _save_panel),
     )
     client.Script(_RESIZE_SCRIPT.replace("__START__", str(DRAWER_WIDTH)))
+    html.Div(
+        id="drawer-guide",
+        style=(
+            "display:none;position:fixed;top:0;bottom:0;width:2px;margin-left:-1px;z-index:2000;"
+            "background:rgb(var(--v-theme-primary));pointer-events:none"
+        ),
+    )
     html.Div(
         id="drawer-handle",
         title="Drag to change the width; double click to reset",

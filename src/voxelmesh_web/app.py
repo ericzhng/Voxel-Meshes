@@ -65,6 +65,8 @@ _STYLE = """
 .vm-tree .v-list-group__items .v-list-item { padding-inline-start: 28px !important; }
 .vm-tree .v-list-item__spacer { width: 12px !important; }
 .vm-tree .v-list-item { min-height: 32px !important; }
+/* The 3D canvas is cleared whenever it is resized, so the panel must not animate its width. */
+.v-navigation-drawer, .v-main { transition: none !important; }
 """
 _FRAME_SECONDS = 0.025  # pause between the poses of a view change (about 40 per second)
 _DISPLAY_KEYS = (
