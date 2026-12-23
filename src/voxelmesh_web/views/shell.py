@@ -543,17 +543,17 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         _representation(
             "mesh_mode",
             f"dimension == 3 ? {_js(_MESH_ITEMS)} : {_js(_NO_VOLUME)}",
-            v_if="stats.length",
+            v_if="mesh_view",
         )
         _representation(
             "geom_mode",
             _js(_GEOM_ITEMS),
-            v_if="!stats.length && source == 'file' && !slice_enabled",
+            v_if="!mesh_view && source == 'file' && !slice_enabled",
         )
         v3.VDivider(
             vertical=True,
             classes="mx-1",
-            v_if="stats.length || (source == 'file' && !slice_enabled)",
+            v_if="mesh_view || (source == 'file' && !slice_enabled)",
         )
         v3.VBtn(
             icon=("ortho ? 'mdi-perspective-less' : 'mdi-perspective-more'",),
@@ -564,17 +564,17 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             size="small",
             variant="text",
             color=("ortho ? 'primary' : undefined",),
-            v_if="dimension == 3 || (slice_enabled && !stats.length)",
+            v_if="dimension == 3 || (slice_enabled && !mesh_view)",
             click=(actions["projection"], f"[{CAMERA}]"),
         )
         _tool(
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
-            v_if="dimension == 3 || (slice_enabled && !stats.length)",
+            v_if="dimension == 3 || (slice_enabled && !mesh_view)",
             click=(actions["fit"], f"[{CAMERA}]"),
         )
         v3.VDivider(
-            vertical=True, classes="mx-1", v_if="dimension == 3 || (slice_enabled && !stats.length)"
+            vertical=True, classes="mx-1", v_if="dimension == 3 || (slice_enabled && !mesh_view)"
         )
         for name, tip in _VIEWS:
             with v3.VBtn(
@@ -582,14 +582,14 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
                 size="small",
                 variant="text",
                 icon=True,
-                v_if="dimension == 3 || (slice_enabled && !stats.length)",
+                v_if="dimension == 3 || (slice_enabled && !mesh_view)",
                 click=(actions["view"], f"['{name}', {CAMERA}]"),
             ):
                 html.Span(v_html=(f"view_icon_{name}", _view_icon(name)), style="display:flex")
         _tool(
             "mdi-fit-to-screen-outline",
             "Fit the model in the window",
-            v_if="dimension == 2 && !(dimension == 3 || (slice_enabled && !stats.length))",
+            v_if="dimension == 2 && !(dimension == 3 || (slice_enabled && !mesh_view))",
             click=(actions["view"], f"['top', {CAMERA}]"),
         )
         v3.VDivider(vertical=True, classes="mx-1")
@@ -609,14 +609,14 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         _tool(
             "mdi-vector-polyline",
             "Show the CAD edges of the model over the mesh",
-            disabled=("!stats.length",),
+            disabled=("!mesh_view",),
             click="show_overlay = !show_overlay",
             color=("show_overlay ? 'primary' : undefined",),
         )
         _tool(
             "mdi-layers-outline",
             "Show the cut plane and a ghost of the body",
-            v_if="slice_enabled && !stats.length",
+            v_if="slice_enabled && !mesh_view",
             click="slice_preview = !slice_preview",
             color=("slice_preview ? 'primary' : undefined",),
         )
@@ -625,14 +625,14 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
             "mdi-content-cut",
             "Cut the mesh open",
             v_if="dimension == 3",
-            disabled=("!stats.length",),
+            disabled=("!mesh_view",),
             click="clip_enabled = !clip_enabled",
             color=("clip_enabled ? 'primary' : undefined",),
         )
     with (
         html.Div(
             style="position:absolute;top:66px;left:12px;z-index:2;width:240px",
-            v_if="clip_enabled && stats.length && dimension == 3",
+            v_if="clip_enabled && mesh_view && dimension == 3",
         ),
         v3.VCard(elevation=2, classes="pa-3"),
     ):
@@ -680,7 +680,7 @@ def _build_legend() -> None:
     # Samples of the viridis map used by the mesh, top (1) to bottom (0).
     colors = "#fde725, #5ec962, #21918c, #3b528b, #440154"
     with (
-        html.Div(style="position:absolute;right:12px;bottom:12px;z-index:2", v_if="stats.length"),
+        html.Div(style="position:absolute;right:12px;bottom:12px;z-index:2", v_if="mesh_view"),
         v3.VCard(elevation=2, classes="pa-3 text-caption"),
     ):
         html.Div("Inside fraction", classes="mb-2")

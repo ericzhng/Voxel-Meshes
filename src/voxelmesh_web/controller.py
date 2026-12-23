@@ -72,6 +72,8 @@ GEOMETRY_KEYS = (
     "slice_normal",
     *FORMULA_KEYS,
 )
+# Tree nodes of the steps from meshing on: the view shows the mesh there, and the model before.
+MESH_NODES = ("apply", "results", "sets", "save")
 GRID_NODES = ("grid", "segments", "zones")  # tree nodes of the Grid step
 _PICK_PIXELS = 20.0  # how near a click must be to an edge or a point
 DRAWER_WIDTH = 340  # px, the default width of the tree and form panel at the left
@@ -198,7 +200,8 @@ def view_state() -> dict[str, Any]:
         "clip_enabled": False,
         "clip_axis": 0,
         "clip_position": 0.5,
-        "show_overlay": False,
+        "show_overlay": True,  # the model's CAD edges over the mesh
+        "mesh_view": False,  # whether the view shows the mesh rather than the model
         "slice_preview": True,
         "geom_mode": "surface",
         "mesh_mode": "edges",
@@ -282,7 +285,8 @@ class Controller:
             return
         self.scene.clear()
         frame = None
-        mesh = self.result.mesh if self.result else None
+        mesh = self.result.mesh if self.result and self.state["node"] in MESH_NODES else None
+        self.state["mesh_view"] = mesh is not None
         if self.geometry is not None:
             if mesh is None or self.state["show_overlay"]:
                 self.scene.show_geometry(
@@ -331,7 +335,8 @@ class Controller:
                 mesh, clip, bool(self.state["show_pinch"]), str(self.state["mesh_mode"])
             )
             self.scene.show_sets(mesh, self.result.sets, clip)
-        self.scene.show_points(self._picked)
+        if mesh is not None:
+            self.scene.show_points(self._picked)
         if reset_camera:
             # A plane cut opens in 3D so that the plane can be seen against the body.
             self.scene.look_at(None if self._slice_preview() else frame)
@@ -367,7 +372,9 @@ class Controller:
     def _slice_preview(self) -> bool:
         """Whether a plane cut is being set up: the view is 3D and shows the plane if asked."""
         return bool(
-            self.state["slice_enabled"] and self.state["source"] == "file" and self.result is None
+            self.state["slice_enabled"]
+            and self.state["source"] == "file"
+            and not (self.result and self.state["node"] in MESH_NODES)
         )
 
     def _draw_slice_preview(self) -> None:
@@ -948,7 +955,9 @@ class Controller:
     def apply(self) -> None:
         """Mesh synchronously (the app runs the same steps in a worker thread)."""
         job = self.prepare()
-        self.finish(api.run(job, geometry=self.geometry))
+        result = api.run(job, geometry=self.geometry)
+        self.state["node"] = "results"  # where the mesh is shown
+        self.finish(result)
 
     # -- sets ------------------------------------------------------------------------------
     def _count_sets(self) -> None:
@@ -1260,6 +1269,7 @@ class Controller:
             "line_rows",
             "line_value",
             "segment_rows",
+            "mesh_view",
             "seg_axis",
             "seg_region",
             "seg_from",

@@ -100,6 +100,19 @@ def test_add_and_remove_lines(tmp_path: Path) -> None:
     assert _drawn(session) == {"line_user3_0_0", "line_user3_0_1"}
 
 
+def test_steps_before_meshing_show_the_model_again(tmp_path: Path) -> None:
+    session = _box(tmp_path, bp_e2="15")
+    session.apply()
+    actors = session.scene.plotter.renderer.actors  # type: ignore[union-attr]
+    for node, mesh in (("results", True), ("grid", False), ("frame", False), ("sets", True)):
+        session.state["node"] = node
+        session.redraw()
+        assert session.state["mesh_view"] is mesh, node
+        assert bool(actors["mesh"].visibility) is mesh, node
+        assert bool(_drawn(session)) is (node == "grid"), node
+    assert session.result is not None  # looking back does not throw the mesh away
+
+
 def test_region_spacing_stays_where_it_was_put(tmp_path: Path) -> None:
     session = _box(tmp_path)  # from x = 10 to 50 mm
     session.add_segment({"axis": "e1", "type": "uniform", "h": "2"}, "10", "20")

@@ -27,6 +27,7 @@ from voxelmesh_web.controller import (
     DRAWER_WIDTH,
     GEOMETRY_KEYS,
     GRID_NODES,
+    MESH_NODES,
     VIEW_KEYS,
     Controller,
 )
@@ -455,7 +456,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         # The reference and the fixed grid lines are each drawn in their own step only.
         changed = step(node) != step(shown_node)
         region = "segments" in (node, shown_node)  # its region is highlighted there only
-        if region or (changed and {step(node), step(shown_node)} & {"frame", "grid"}):
+        # Going back to a step before meshing shows the model again, and forward the mesh.
+        swap = session.result is not None and (node in MESH_NODES) != (shown_node in MESH_NODES)
+        if swap or region or (changed and {step(node), step(shown_node)} & {"frame", "grid"}):
             session.guard(session.redraw)
         shown_node = node
 
