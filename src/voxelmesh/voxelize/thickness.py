@@ -143,7 +143,7 @@ def thin_walls(
         if not real.any():
             continue
         thin = real & (lengths < cells * size * (1.0 - 1e-6))
-        share = float(thin.sum() / real.sum())
+        share = int(thin.sum()) / int(real.sum())
         if share >= _SHARE and (worst is None or share > worst.share):
             worst = ThinWalls(
                 axis, share, float(np.median(lengths[thin])), float(np.median(size[thin]))
