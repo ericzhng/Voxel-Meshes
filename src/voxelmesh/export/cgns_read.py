@@ -35,6 +35,7 @@ class CgnsZone:
     elements: dict[str, tuple[int, NDArray[np.int64]]] = field(default_factory=dict)
     bcs: dict[str, tuple[str, NDArray[np.int64], str]] = field(default_factory=dict)
     subregions: dict[str, tuple[str, NDArray[np.int64]]] = field(default_factory=dict)
+    materials: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -73,8 +74,12 @@ def _zone(node: Any) -> CgnsZone:
         target = zone.cell_data if cell else zone.node_data
         for key, array in _children(solution, "DataArray_t"):
             target[key] = array[" data"][()].T
-    for _, user in _children(node, "UserDefinedData_t"):
-        zone.grid = {k: a[" data"][()] for k, a in _children(user, "DataArray_t")}
+    for name, user in _children(node, "UserDefinedData_t"):
+        if name == "Grid":
+            zone.grid = {k: a[" data"][()] for k, a in _children(user, "DataArray_t")}
+        elif name == "Materials":
+            texts = {k: text(d[" data"][()]) for k, d in _children(user, "Descriptor_t")}
+            zone.materials = [texts[f"Material{i + 1}"] for i in range(len(texts))]
     for name, element in _children(node, "Elements_t"):
         kind_id = int(element[" data"][0])
         table = np.asarray(_data(element, "ElementConnectivity"), np.int64)

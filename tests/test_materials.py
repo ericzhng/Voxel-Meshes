@@ -8,6 +8,10 @@ Date: 2026-12-23
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import os
+import shutil
+import subprocess
+import sys
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -256,3 +260,29 @@ def test_materials_need_several_solids(tmp_path: Path) -> None:
     assert api.run(_job(path, 0.005)).mesh.material is None
     with pytest.raises(ValueError, match="several solids"):
         api.run(_job(path, 0.005, materials=[{"name": "a", "solids": [1]}]))
+
+
+@pytest.mark.parametrize("layout", ["structured", "unstructured"])
+def test_cgns_holds_materials(tmp_path: Path, layout: str) -> None:
+    path = _write(tmp_path / "a.step", _buried)
+    names = ["shell", "core é"]
+    materials = [{"name": name, "solids": [i]} for i, name in enumerate(names, 1)]
+    result = api.run(_job(path, 0.02, materials=materials, output={"layout": layout}))
+    target = api.export(result, str(tmp_path / "m.cgns"))
+    zone = next(iter(api.read_cgns(target).zones.values()))
+    assert zone.materials == names
+    assert set(zone.grid) >= {"Origin", "NodesE1"}
+    ids = zone.cell_data["MaterialID"]
+    totals = sorted([np.count_nonzero(ids == 1), np.count_nonzero(ids == 2)])
+    assert totals == [8, 117]
+    pv = pytest.importorskip("pyvista")
+    reader = pv.get_reader(target)
+    reader.load_boundary_patch = False
+    block = reader.read()["Base"][0]
+    values = block.cell_data["MaterialID"]
+    assert np.count_nonzero(values) == 125
+    extra = os.pathsep.join(str(Path(sys.prefix) / d) for d in ("Library/bin", "bin"))
+    checker = shutil.which("cgnscheck", path=extra + os.pathsep + os.environ.get("PATH", ""))
+    if checker:
+        out = subprocess.run([checker, target], capture_output=True, text=True, check=False)
+        assert "ERROR" not in out.stdout

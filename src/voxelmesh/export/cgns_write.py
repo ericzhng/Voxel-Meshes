@@ -42,11 +42,23 @@ def _pad(mesh: VoxelMesh, layers: int) -> VoxelMesh:
 
 
 def _cell_fields(mesh: VoxelMesh) -> dict[str, NDArray[Any]]:
-    return {
+    fields: dict[str, NDArray[Any]] = {
         "CellMask": mesh.cell_mask.astype(np.int32),
         "VolumeFraction": mesh.fraction.astype(np.float64),
         "PinchFilled": mesh.pinch_filled.astype(np.int32),
     }
+    if mesh.material is not None:
+        fields["MaterialID"] = mesh.material.astype(np.int32)
+    return fields
+
+
+def _materials(zone: h5py.Group, mesh: VoxelMesh) -> None:
+    """Names of the material numbers, as ``Materials/Material<number>``."""
+    if mesh.material is None:
+        return
+    node = add(zone, "Materials", "UserDefinedData_t")
+    for number, name in enumerate(mesh.material_names, 1):
+        add(node, f"Material{number}", "Descriptor_t", name)
 
 
 def _solution(
@@ -219,10 +231,13 @@ def _structured_zone(
     field(cells, "CellMask", mesh.cell_mask, np.int32)
     field(cells, "VolumeFraction", mesh.fraction, np.float64)
     field(cells, "PinchFilled", mesh.pinch_filled, np.int32)
+    if mesh.material is not None:
+        field(cells, "MaterialID", mesh.material, np.int32)
     nodes = add(zone, "NodeData", "FlowSolution_t")
     add(nodes, "GridLocation", "GridLocation_t", "Vertex")
     field(nodes, "NodeMask", mesh.node_mask(), np.int32)
     _grid_data(zone, mesh, ghost_layers)
+    _materials(zone, mesh)
     _structured_sets(zone, mesh, sets, ghost_layers)
 
 
@@ -262,6 +277,7 @@ def _unstructured_zone(
     fields = {k: v[index] for k, v in _cell_fields(mesh).items()}
     _solution(zone, "CellData", "CellCenter", fields, compression)
     _grid_data(zone, mesh, ghost_layers)
+    _materials(zone, mesh)
     _unstructured_sets(zone, mesh, sets, ghost_layers, ids)
 
 
@@ -277,6 +293,8 @@ def write_cgns(
 
     The structured layout is one zone over the full grid box with masks; the unstructured layout
     lists the kept cells and boundary faces as elements. Coordinates are global, in metres.
+    A mesh with materials also gets the cell field ``MaterialID`` (0 in void cells) and the
+    names in ``Materials``.
 
     Args:
         path: Output file; parent directories are created.
