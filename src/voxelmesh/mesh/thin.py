@@ -20,6 +20,8 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 import numpy as np
 from numpy.typing import NDArray
 
+from voxelmesh import compiled
+
 LEAST = 3
 
 
@@ -33,6 +35,10 @@ def thin_cells(mask: NDArray[np.bool_], least: int = LEAST) -> NDArray[np.bool_]
     Returns:
         Mask of the thin cells, same shape.
     """
+    fast = compiled.kernels()
+    if fast is not None:
+        found: NDArray[np.bool_] = fast.thin_cells(mask, least)
+        return found
     thin = np.zeros_like(mask)
     for axis in range(mask.ndim):
         rows = np.moveaxis(mask, axis, 0)

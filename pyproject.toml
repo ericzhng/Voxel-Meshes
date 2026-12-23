@@ -23,6 +23,7 @@ dependencies = [
     "scipy>=1.13",
     "h5py>=3.10",
     "gmsh>=4.12",
+    "numba>=0.61",
     "meshio>=5.3",
     "pyyaml>=6.0",
 ]
@@ -60,7 +61,7 @@ mypy_path = "src"
 
 [[tool.mypy.overrides]]
 # Third-party packages without type information.
-module = ["gmsh", "gmsh.*", "h5py", "h5py.*", "meshio", "meshio.*", "trame", "trame.*", "trame_client.*", "trame_server.*", "vtk", "vtkmodules.*", "scipy", "scipy.*", "yaml"]
+module = ["gmsh", "gmsh.*", "h5py", "h5py.*", "meshio", "meshio.*", "numba", "numba.*", "trame", "trame.*", "trame_client.*", "trame_server.*", "vtk", "vtkmodules.*", "scipy", "scipy.*", "yaml"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -70,9 +71,16 @@ follow_imports = "skip"
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-# trame decorators are untyped.
-module = ["voxelmesh_web.app"]
+# trame and Numba decorators are untyped.
+module = ["voxelmesh_web.app", "voxelmesh._kernels"]
 disallow_untyped_decorators = false
+
+[[tool.mypy.overrides]]
+# Numba infers the types inside the kernels; their wrappers are annotated.
+module = ["voxelmesh._kernels"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

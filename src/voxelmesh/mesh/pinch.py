@@ -13,6 +13,8 @@ from itertools import combinations, product
 import numpy as np
 from numpy.typing import NDArray
 
+from voxelmesh import compiled
+
 Mask = NDArray[np.bool_]
 
 
@@ -53,6 +55,11 @@ def _find(mask: Mask, size: int) -> list[NDArray[np.int64]]:
         offsets = _block_offsets(dim, axes)
         shape = [n - 1 if a in axes else n for a, n in enumerate(mask.shape)]
         if min(shape) <= 0:
+            continue
+        fast = compiled.kernels()
+        if fast is not None:
+            base = fast.find_blocks(mask, offsets, shape, _TABLES[size])
+            blocks.append(base[:, None, :] + offsets[None, :, :])
             continue
         code = np.zeros(shape, dtype=np.uint8)
         for bit, offset in enumerate(offsets):

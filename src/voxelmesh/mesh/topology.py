@@ -16,6 +16,7 @@ from numpy.typing import NDArray
 from scipy import ndimage
 from scipy.spatial import KDTree
 
+from voxelmesh import compiled
 from voxelmesh.grid import RectilinearGrid
 
 _MAX_SAMPLES = 4_000_000
@@ -100,7 +101,9 @@ def boundary_faces(mask: NDArray[np.bool_]) -> BoundaryFaces:
         low = padded[tuple(inner)]
         inner[a] = slice(1, None)
         high = padded[tuple(inner)]
-        index = np.argwhere(low != high)
+        fast = compiled.kernels()
+        changes = low != high
+        index = np.argwhere(changes) if fast is None else fast.argwhere(changes)
         outward = np.where(low[tuple(index.T)], 1, -1)
         axes.append(np.full(len(index), a))
         outwards.append(outward)

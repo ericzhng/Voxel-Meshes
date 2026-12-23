@@ -11,6 +11,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 import numpy as np
 from numpy.typing import NDArray
 
+from voxelmesh import compiled
 from voxelmesh.voxelize.rays import ray_crossings
 
 _SLAB_CELLS = 2_000_000
@@ -103,18 +104,23 @@ def fraction_3d(
     z_min = vertices[triangles, 2].min(axis=1)
     z_max = vertices[triangles, 2].max(axis=1)
     step = max(1, _SLAB_CELLS // max(1, (nx + 1) * ny))
+    fast = compiled.kernels()
     for low in range(0, nz, step):
         high = min(low + step, nz)
         z = z_samples[low * k : high * k]
         near = (z_max >= z[0]) & (z_min <= z[-1])
         rays, x = ray_crossings(vertices, triangles[near], y_samples, z)
-        order = np.lexsort((x, rays))
-        rays, x = rays[order], x[order]
-        if np.any(np.bincount(rays) % 2):
+        counts = np.bincount(rays, minlength=len(y_samples) * len(z))
+        if np.any(counts % 2):
             raise ValueError("odd number of ray crossings: the surface is not watertight")
-        ray = rays[0::2]
-        column = (ray // len(z) // k) * (high - low) + (ray % len(z)) // k
-        total = accumulate_intervals(x_nodes, column, x[0::2], x[1::2], ny * (high - low))
-        block = total.reshape(ny, high - low, nx).transpose(2, 0, 1) / (k * k)
-        phi[:, :, low:high] = np.clip(block, 0.0, 1.0)
+        if fast is not None:
+            flat = fast.column_fractions(x_nodes, rays, x, counts, k, ny, high - low)
+        else:
+            order = np.lexsort((x, rays))
+            rays, x = rays[order], x[order]
+            ray = rays[0::2]
+            column = (ray // len(z) // k) * (high - low) + (ray % len(z)) // k
+            total = accumulate_intervals(x_nodes, column, x[0::2], x[1::2], ny * (high - low))
+            flat = np.clip(total / (k * k), 0.0, 1.0)
+        phi[:, :, low:high] = flat.reshape(ny, high - low, nx).transpose(2, 0, 1)
     return phi

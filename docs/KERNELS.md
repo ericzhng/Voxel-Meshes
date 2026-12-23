@@ -1,8 +1,26 @@
-# Kernel interfaces for the C++ port
+# Kernel interfaces
 
-The hot kernels take and return NumPy arrays only, so each can be replaced by a nanobind or
-pybind11 function with the same signature. The Python versions stay as the reference: a port is
-accepted when it matches them on the tests named below.
+The hot kernels take and return NumPy arrays only, so each can be replaced by a compiled function
+with the same signature. The NumPy versions stay as the reference: a compiled version is accepted
+when it matches them on the tests named below.
+
+## Compiled versions
+
+Numba versions are in `voxelmesh/_kernels.py`; `voxelmesh/compiled.py` picks them when Numba can
+be imported (`VOXELMESH_NUMBA=0` turns them off). `tests/test_compiled.py` compares both.
+
+| Compiled | Stands for |
+|---|---|
+| `ray_hits` | the loop of `voxelize.rays.ray_hits` over triangles and rays |
+| `column_fractions` | pairing and summing of the crossings in `fraction_3d` |
+| `find_blocks` | the block codes of pinch detection |
+| `thin_cells` | `mesh.thin.thin_cells` |
+| `argwhere` | the face search of `boundary_faces` |
+| `band_squared` | the 3D distance band of `voxelize.distance` |
+
+Rules for them: no `fastmath` (the tie rules below need exact arithmetic), and parallel parts run
+under one lock, since not every Numba threading layer allows concurrent callers. A C++ or CUDA
+version can later take the place of any of them.
 
 Common conventions: coordinates are `float64` in grid (local) axes, metres; indices are 0-based
 `int64`; arrays are C-ordered and indexed `[i, j, k]`.
@@ -40,9 +58,4 @@ Common conventions: coordinates are `float64` in grid (local) axes, metres; indi
 - Faces ordered by axis, then C order of the face index. Set ids and CGNS patches depend on this
   order.
 
-## Porting order
-
-1. `fraction_3d` (column ray kernel).
-2. `resolve_pinches` and `boundary_faces`.
-
-See `benchmarks/RESULTS.md` for the baseline.
+See `benchmarks/RESULTS.md` for timings.

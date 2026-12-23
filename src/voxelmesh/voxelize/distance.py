@@ -19,6 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from voxelmesh import compiled
 from voxelmesh.voxelize.materials import claim_order
 from voxelmesh.voxelize.rays import expand_ranges, ray_hits
 
@@ -119,7 +120,6 @@ def _unsigned_band(
     """Distance of every cell centre to the nearest piece, ``limit`` where farther."""
     shape = tuple(len(c) for c in centres)
     dim = len(shape)
-    best = np.full(int(np.prod(shape)), limit * limit)
     corners = vertices[pieces]
     normals = _normals(vertices, pieces)
     low = np.stack(
@@ -131,7 +131,12 @@ def _unsigned_band(
             for a in range(dim)
         ]
     )
+    fast = compiled.kernels()
+    if fast is not None and dim == 3:
+        squared = fast.band_squared(corners, normals, low, high, centres, limit)
+        return np.asarray(np.sqrt(squared), dtype=np.float64)
     size = np.maximum(high - low, 0)
+    best = np.full(int(np.prod(shape)), limit * limit)
     # Smaller blocks than for rays: each pair here takes several hundred bytes on the way.
     for owner, offset in expand_ranges(np.prod(size, axis=0), 500_000):
         index = np.empty((dim, len(owner)), np.int64)

@@ -13,6 +13,8 @@ from collections.abc import Iterator
 import numpy as np
 from numpy.typing import NDArray
 
+from voxelmesh import compiled
+
 _CHUNK = 2_000_000
 
 
@@ -81,6 +83,11 @@ def ray_hits(
     # Triangles seen edge-on (zero projected area) are never crossed.
     count = np.where(area != 0.0, nj * nk, 0).astype(np.int64)
     active = np.flatnonzero(count)
+    fast = compiled.kernels()
+    if fast is not None:
+        found: tuple[NDArray[np.int64], NDArray[np.float64], NDArray[np.int64]]
+        found = fast.ray_hits(vertices, triangles, y, z, active, j0, nj, k0, nk)
+        return found
     ids: list[NDArray[np.int64]] = [np.empty(0, np.int64)]
     xs: list[NDArray[np.float64]] = [np.empty(0, np.float64)]
     hits: list[NDArray[np.int64]] = [np.empty(0, np.int64)]

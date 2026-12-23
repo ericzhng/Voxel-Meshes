@@ -24,7 +24,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install dependencies
         run: >
-          conda install -y numpy scipy h5py gmsh python-gmsh meshio pyyaml pyvista vtk trame
+          conda install -y numpy scipy h5py gmsh python-gmsh numba meshio pyyaml pyvista vtk trame
           trame-vtk trame-vuetify pytest ruff mypy cgns
       - name: Install package
         run: python -m pip install -e . --no-deps

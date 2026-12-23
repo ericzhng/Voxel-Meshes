@@ -67,7 +67,7 @@ Hot kernels will be moved to C++ later behind the same NumPy-array interfaces
 ## Setup
 
 Python >= 3.11 on Linux, Windows 11 and macOS. Development uses the conda environment `env_api` (miniforge3), which already
-contains every dependency (numpy, scipy, h5py, gmsh, meshio, PyYAML, pyvista, vtk, trame, pytest,
+contains every dependency (numpy, scipy, h5py, gmsh, numba, meshio, PyYAML, pyvista, vtk, trame, pytest,
 ruff, mypy). `cgnscheck` (conda-forge `cgns`) is optional; its test skips when absent.
 
 ```bash
@@ -77,7 +77,7 @@ conda run -n env_api python -m pytest -q
 For a fresh environment elsewhere:
 
 ```bash
-conda create -n voxel -c conda-forge python=3.12 numpy scipy h5py gmsh python-gmsh meshio pyyaml \
+conda create -n voxel -c conda-forge python=3.12 numpy scipy h5py gmsh python-gmsh numba meshio pyyaml \
     pyvista vtk trame trame-vtk trame-vuetify pytest ruff mypy cgns
 conda run -n voxel python -m pip install -e . --no-deps
 ```
