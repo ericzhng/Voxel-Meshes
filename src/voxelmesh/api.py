@@ -38,6 +38,7 @@ from voxelmesh.pipeline import (
     update_sets,
 )
 from voxelmesh.sets import NamedSet
+from voxelmesh.voxelize.thickness import ThinWalls, thin_walls
 
 __all__ = [
     "CAD_SUFFIXES",
@@ -51,6 +52,7 @@ __all__ = [
     "RectilinearGrid",
     "RegionSolid",
     "Solid",
+    "ThinWalls",
     "TriSurface",
     "VoxelMesh",
     "boundary_faces",
@@ -78,5 +80,6 @@ __all__ = [
     "suggest_size",
     "surface_distances",
     "thin_cells",
+    "thin_walls",
     "update_sets",
 ]
