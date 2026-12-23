@@ -46,8 +46,14 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
   Numba, which takes some seconds the first time on a machine; `VOXELMESH_NUMBA=0` turns it off.
 - **Statistics:** cells, nodes, boundary faces per patch, pinch-filled cells, components, volume
   error, and cell size, aspect and grading.
-- **Web UI:** import and view models, name materials, set the frame and grid profiles, apply, inspect the voxel
-  mesh (fraction colouring, clip plane), pick sets, save CGNS and save or reopen projects. Built with trame + VTK on top of the core library.
+- **Web UI:** a start page with pictured examples; import and view models, name materials, set
+  the frame and grid profiles, see the cost and thin walls before meshing, inspect the voxel mesh
+  (fraction colouring, clip plane), make sets by picking or by rule, download CGNS, `.h5` or
+  `.npz` with an example of reading it, and save or reopen projects. Built with trame + VTK on
+  top of the core library.
+
+A step-by-step introduction to the web page, ending in a heat problem solved on a downloaded
+mesh, is in [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Hosting
 
@@ -62,6 +68,7 @@ src/voxelmesh/       core library: io, geometry, frame, grid, voxelize, mesh, se
 src/voxelmesh_web/   trame web UI; depends only on voxelmesh.api
 tests/               pytest suite
 docs/PLAN.md         design, decisions and implementation notes
+docs/GUIDE.md        a first mesh, and a heat problem solved on one
 docs/FORMAT.md       layout of the compact solver file, with reading examples
 docs/HOSTING.md      running the web UI on a server
 deploy/              container image and sign-in setup for that server
