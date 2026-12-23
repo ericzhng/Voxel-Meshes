@@ -169,6 +169,46 @@ def _outward(
     return out
 
 
+def _join_cavities(
+    bounds: list[list[int]], volumes: list[float], boxes: list[tuple[float, ...]]
+) -> tuple[list[int], list[list[int]], list[float]]:
+    """Give each cavity that was read as a solid of its own back to its body.
+
+    Some OpenCASCADE versions read a hollow solid of a STEP file as the full body and a second,
+    inside-out solid for the cavity, with a negative volume.
+
+    Args:
+        bounds: Face tags of each solid as read.
+        volumes: Signed volume of each.
+        boxes: ``(x0, y0, z0, x1, y1, z1)`` of each.
+
+    Returns:
+        The indices of the solids that are bodies, their face tags and their volumes.
+    """
+    faces = [list(tags) for tags in bounds]
+    total = list(volumes)
+    bodies = list(range(len(volumes)))
+    for i, volume in enumerate(volumes):
+        if volume >= 0:
+            continue
+        low, high = np.array(boxes[i][:3]), np.array(boxes[i][3:])
+        slack = 1e-6 * float(np.linalg.norm(high - low))
+        around = [
+            j
+            for j, other in enumerate(volumes)
+            # What fills the cavity is as large as it, so it is not the body around it.
+            if other > -volume * (1 + 1e-6)
+            and np.all(np.array(boxes[j][:3]) <= low + slack)
+            and np.all(np.array(boxes[j][3:]) >= high - slack)
+        ]
+        if around:
+            body = min(around, key=lambda j: volumes[j])
+            faces[body] += faces[i]
+            total[body] += volume
+            bodies.remove(i)
+    return bodies, [faces[i] for i in bodies], [total[i] for i in bodies]
+
+
 def read_cad(
     path: Path | str, units: str = "mm", chord_tolerance: float | None = None
 ) -> TriSurface:
@@ -208,6 +248,8 @@ def read_cad(
             for tag in faces:
                 uses[tag] = uses.get(tag, 0) + 1
         volumes = [gmsh.model.occ.getMass(3, tag) * scale**3 for _, tag in solids]
+        boxes = [tuple(gmsh.model.getBoundingBox(3, tag)) for _, tag in solids]
+        kept, body_faces, body_volumes = _join_cavities(bounds, volumes, boxes)
         points, table = _mesh(gmsh)
         meshed = {int(tag): _elements(gmsh, 2, tag, table) for _, tag in gmsh.model.getEntities(2)}
         triangles, tags = [], []
@@ -219,14 +261,15 @@ def read_cad(
             tags.append(np.full(len(f), tag, np.int64))
         names = _names(gmsh, 2)
         bodies: list[Solid] = []
-        if len(solids) > 1:
+        if len(kept) > 1:
             # Solids that were never named get the writing program's label from OpenCASCADE.
             solid_names = {
                 tag: name
                 for tag, name in _names(gmsh, 3).items()
                 if not name.startswith("Open CASCADE")
             }
-            for (_, tag), faces, volume in zip(solids, bounds, volumes, strict=True):
+            for i, faces, volume in zip(kept, body_faces, body_volumes, strict=True):
+                tag = solids[i][1]
                 faces = [face for face in faces if len(meshed[face])]
                 wound = _outward(points, [meshed[face] for face in faces])
                 bodies.append(

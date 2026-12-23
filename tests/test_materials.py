@@ -24,6 +24,7 @@ from voxelmesh import api
 from voxelmesh.geometry import shapes
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.io import load_surface
+from voxelmesh.io.cad import _join_cavities
 from voxelmesh.voxelize import fraction_3d
 from voxelmesh.voxelize.materials import fill_materials, fraction_regions, fraction_solids
 
@@ -431,3 +432,27 @@ def test_equal_overlapping_solids_go_to_the_first(shift: float) -> None:
     nodes = shift + np.linspace(0, 0.5, 6), np.array([0.0, 1.0]), np.array([0.0, 1.0])
     out = fraction_solids(vertices, solids, [1, 2], *nodes)
     assert out.material[:, 0, 0].tolist() == [1, 1, 1, 2, 2]
+
+
+def test_a_hollow_body_is_one_solid(tmp_path: Path) -> None:
+    def hollow(occ: Any) -> None:
+        cube = occ.addBox(0, 0, 0, 100, 100, 100)
+        inner = occ.addBox(20, 20, 20, 40, 40, 40)
+        occ.cut([(3, cube)], [(3, inner)])
+
+    surface = load_surface(_write(tmp_path / "h.step", hollow))
+    assert surface.solids == ()
+    assert surface.volume() == pytest.approx(936_000e-9)
+
+
+def test_cavities_read_as_solids_are_joined() -> None:
+    # As newer OpenCASCADE reads a box nested in a box nested in a box.
+    boxes = [(0.0,) * 3 + (9.0,) * 3] * 2 + [(1.0,) * 3 + (8.0,) * 3] * 2
+    boxes = [*boxes, (2.0,) * 3 + (7.0,) * 3]
+    boxes[1] = boxes[2]  # the cavity of the outer box
+    boxes[3] = boxes[4]  # the cavity of the middle one
+    bounds = [[1], [2], [2], [3], [3]]
+    kept, faces, volumes = _join_cavities(bounds, [729.0, -343.0, 343.0, -125.0, 125.0], boxes)
+    assert kept == [0, 2, 4]
+    assert faces == [[1, 2], [2, 3], [3]]
+    assert volumes == [386.0, 218.0, 125.0]
