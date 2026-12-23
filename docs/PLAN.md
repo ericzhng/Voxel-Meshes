@@ -524,16 +524,15 @@ behaviour.
 
 ## 7. Performance and the C++ path
 
-- Memory: a 500^3 grid has 1.25e8 cells. Masks are int8/int32, the fraction buffer is float32
-  before classification, coordinates stay float64, and columns are processed in slabs. The UI
-  enforces a cell budget (default 2e7) with a warning.
+- Memory: a 512^3 grid has 1.34e8 cells and meshes in about 1.6 GB. The fraction buffer is
+  float32, masks take a byte per cell, coordinates stay float64 per axis, and columns are processed
+  in slabs. The cell limit is 1.4e8 (`limits.MAX_CELLS`).
 - Profile first (`cProfile`, `line_profiler`), and record results in `benchmarks/`.
-- Port candidates, in order:
-  1. cut-cell detection + column ray / sub-ray kernel;
-  2. pinch fill and boundary extraction.
-
-  Interface: `fraction_3d(V, F, x_nodes, y_nodes, z_nodes, k) -> phi (nx, ny, nz)`. The Python
-  version stays as the reference implementation for tests.
+- Hot kernels are compiled with Numba (M14): ray crossings and column sums, pinch detection,
+  thin walls, boundary faces and the distance band. The NumPy versions stay as the reference and
+  run when Numba is missing ([KERNELS.md](KERNELS.md)). C++ or CUDA can replace a kernel later
+  without changing its signature.
+- The web view joins flat faces above 1e6 faces.
 
 ## 8. Platforms and Python
 

@@ -42,6 +42,8 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
 - **Solver files:** end the output in `.h5` or `.npz` for a compact file of plain arrays (nodes,
   masks, materials, sets and face tables), optionally with the distances from the cell centres to
   the true surface for second-order boundary conditions. See [docs/FORMAT.md](docs/FORMAT.md).
+- **Size and speed:** grids of up to 140 million cells (512^3). The hot loops are compiled with
+  Numba, which takes some seconds the first time on a machine; `VOXELMESH_NUMBA=0` turns it off.
 - **Statistics:** cells, nodes, boundary faces per patch, pinch-filled cells, components, volume
   error, and cell size, aspect and grading.
 - **Web UI:** import and view models, name materials, set the frame and grid profiles, apply, inspect the voxel

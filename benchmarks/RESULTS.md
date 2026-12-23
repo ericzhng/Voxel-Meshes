@@ -54,3 +54,31 @@ The signed band is the slow part; M14 compiles it.
 | 2.5 | 3.2e-2 | 2.5e-4 |
 | 1.25 | 1.9e-2 | 6.2e-5 |
 | 0.625 | 8.4e-3 | 1.6e-5 |
+
+## M14: compiled kernels, 512^3
+
+2026-12-23, same machine (16 threads), one run each, kernels already compiled and cached. Grids
+of the class 512^3 (134 million cells), `k = 4`. Peak is the working set of the whole process.
+
+The 512^3 sphere, NumPy before and Numba after:
+
+| stage | before s | after s |
+|---|---|---|
+| inside fractions | 10.0 | 2.5 |
+| classify (pinches) | 6.3 | 2.0 |
+| named sets | 1.0 | 0.3 |
+| statistics | 7.1 | 2.2 |
+| whole run | 24.6 | 7.2 |
+
+| case | grid | run s | `.h5` s | `.h5` MB | CGNS s | CGNS GB | peak GB |
+|---|---|---|---|---|---|---|---|
+| sphere | 512 x 512 x 512 | 7.5 | 1.8 | 14 | 9.5 | 5.9 | 1.59 |
+| sphere, tilted frame | 512 x 512 x 512 | 7.8 | 1.9 | 14 | - | - | 1.59 |
+| fibre in matrix, two materials | 644 x 644 x 322 | 27.1 | 4.2 | 9 | - | - | 2.69 |
+
+The target (the sphere in under 15 s and 3 GB with the compact file) is met. The two-material
+case is slower because its per-material sums are still NumPy.
+
+In the web page the sphere's 1,235,200 boundary faces join into 549,438 rectangles (42 MB of
+arrays, 2.8 s).
+
