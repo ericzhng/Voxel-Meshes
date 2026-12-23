@@ -402,6 +402,16 @@ void cells).
   (`interface_faces` in the API lists them), and the set selectors `material` (cells' nodes, or
   their boundary faces and edges) and `interface` (nodes where materials meet).
 
+### 3.10 Solver output (M13)
+
+- **Compact file** (`export/fields.py`, layout in [FORMAT.md](FORMAT.md)): chosen by a `.h5` or
+  `.npz` ending. It holds what a solver indexes, not the CGNS tree; `api.read_fields` reads it back.
+- **Distances** (`voxelize/distance.py`): rays through the cell centres along every axis give, per
+  cell and side, the distance to the surface, its normal and CAD id, and whether the centre is
+  inside. An optional signed band comes from point-to-triangle distances.
+- **Accuracy:** the distances refer to the tessellated surface. Flat 2D faces may be cut up to
+  4096 segments per circle, solids and slices up to 512.
+
 ## 4. Configuration file (YAML)
 
 ```yaml
@@ -447,10 +457,12 @@ sets:
   - { name: load,   kind: face, select: { cad_faces: [12, 13] } }
   - { name: probe,  kind: node, select: { sphere: { center: [0.01, 0, 0], radius: 2e-3 } } }
 output:
-  cgns: results/bracket.cgns
+  cgns: results/bracket.cgns   # ending in .h5 or .npz: the compact file of FORMAT.md
   layout: structured        # structured | unstructured | both
   ghost_layers: 0          # the solver adds its own ghost layer; set >0 to pad in the file
   compression: none        # or gzip: far smaller files that VTK opens more slowly
+  distances: false         # compact file only: distances to the true surface
+  distance_band: 0         # cells of signed distance on each side; more than 0 implies distances
 ```
 
 ## 5. Web UI (`voxelmesh_web`)

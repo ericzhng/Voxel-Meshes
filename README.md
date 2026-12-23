@@ -39,6 +39,9 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
   finite-difference solver and ParaView. `output.layout` can also be `unstructured` (HEXA_8 /
   QUAD_4) or `both`. Named sets become `ZoneBC` / family patches; `output.ghost_layers` optionally
   pads the box with void cells (default 0).
+- **Solver files:** end the output in `.h5` or `.npz` for a compact file of plain arrays (nodes,
+  masks, materials, sets and face tables), optionally with the distances from the cell centres to
+  the true surface for second-order boundary conditions. See [docs/FORMAT.md](docs/FORMAT.md).
 - **Statistics:** cells, nodes, boundary faces per patch, pinch-filled cells, components, volume
   error, and cell size, aspect and grading.
 - **Web UI:** import and view models, name materials, set the frame and grid profiles, apply, inspect the voxel
@@ -51,9 +54,10 @@ src/voxelmesh/       core library: io, geometry, frame, grid, voxelize, mesh, se
 src/voxelmesh_web/   trame web UI; depends only on voxelmesh.api
 tests/               pytest suite
 docs/PLAN.md         design, decisions and implementation notes
+docs/FORMAT.md       layout of the compact solver file, with reading examples
 docs/KERNELS.md      kernel interfaces for the later C++ port
 benchmarks/          baseline timings (RESULTS.md)
-examples/            sample YAML jobs and STEP models
+examples/            sample YAML jobs, STEP models and a finite-difference solver
 ```
 
 The core never imports the UI stack, so it can be driven from scripts, a CLI or the web app.
@@ -86,6 +90,10 @@ python examples/make_bracket.py
 python -m voxelmesh run examples/bracket.yaml
 python -m voxelmesh run examples/ellipse_2d.yaml -o results/ellipse.cgns
 python -m voxelmesh run job.yaml -v    # log progress
+
+# A compact file for a solver, and a heat problem solved from one
+python -m voxelmesh run job.yaml -o results/mesh.h5
+python examples/heat_conduction.py
 
 # Windows: start the web UI and open the browser
 run_app.bat

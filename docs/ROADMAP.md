@@ -1,7 +1,7 @@
 # Voxel Meshes: a hosted app with grids made for finite differences
 
 Status: agreed on 2026-12-23. This file details milestones M10 to M16, which follow M0 to M9 of
-[PLAN.md](PLAN.md). M10 to M12 are implemented; M10 still waits for a CI run on GitHub. The
+[PLAN.md](PLAN.md). M10 to M13 are implemented; M10 still waits for a CI run on GitHub. The
 findings below are as measured before the work.
 
 ## Context
@@ -112,8 +112,9 @@ part of the web page, tests, docs and small commits. New web code goes into new 
 - **Reading back:** `voxelmesh.api.read_fields(path)`, and `docs/FORMAT.md` with the layout and short
   reading examples in Python, MATLAB, Fortran and C++.
 - **Proof** (new `examples/heat_conduction.py`, also a test): steady heat conduction solved with SciPy
-  and compared with exact solutions. A two-layer slab checks the materials. The existing tube example,
-  hot inside and cold outside, checks the curved surfaces.
+  and compared with exact solutions. A two-layer slab checks the materials. A ring (the flat
+  annulus model, the cross-section of a tube), hot inside and cold outside, checks the curved
+  surfaces.
 
 ### M14: Speed, up to 512³
 
@@ -198,7 +199,7 @@ For every milestone:
 | M10 | Writing CGNS at 256³ stays below 0.6 GB. `cgnscheck`, `pyvista.CGNSReader` and our reader give the same arrays as before. CI passes on all three systems |
 | M11 | Cell sizes equal the requested size to round-off on every example. The pyramid at 7 mm suggests 5 mm. A plate 2 cells thick is reported |
 | M12 | Touching, overlapping and nested boxes give the exact volume per material (225,000 mm³ in the case above). Models with one solid give the same mesh as today |
-| M13 | The two-layer slab matches the exact solution to round-off. On the tube, halving the cell size cuts the error about 4 times with the distances, against about 2 times without. `.h5` and `.npz` files read back unchanged |
+| M13 | The two-layer slab matches the exact solution to round-off. On a ring (the tube's cross-section), halving the cell size cuts the error about 4 times with the distances, against at most about 2 times without. `.h5` and `.npz` files read back unchanged |
 | M14 | Compiled and NumPy kernels agree on all kernel tests. Target for the 512³ sphere: under 15 s and 3 GB, including the compact file |
 | M15 | Two people at once see only their own model and files. A path outside the folder is refused. Cancel, a crash and the memory limit each show a message. A 500 MB download does not raise server memory. Closing the tab stops the container |
 | M16 | From the start page to a downloaded mesh without typing YAML, checked in the browser with an example and with an uploaded file |

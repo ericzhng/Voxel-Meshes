@@ -32,3 +32,25 @@ without compression. "Peak" is the peak working set of the whole process.
 Before M10 the sphere took 3.4 s to write and 2.17 GB of memory. With `compression: gzip` its file
 is 9 MB and takes 5.6 s to write, but VTK opens a compressed file 15 to 30 times more slowly.
 Two materials give volume errors of -0.12 % (fibre) and +0.02 % (matrix) at this size.
+
+## M13: compact file and distances
+
+2026-12-23, same machine, the 256^3 sphere (130,000 triangles), one run each.
+
+| output | distances s | write s | file MB | peak GB |
+|---|---|---|---|---|
+| `.h5` | - | 0.2 | 3.0 | 0.31 |
+| `.npz` | - | 0.8 | 2.6 | 0.31 |
+| `.h5` with distances | 1.1 | 0.8 | 17 | 0.63 |
+| `.h5` with a signed band of 3 cells | 22 | 1.0 | 22 | 0.95 |
+
+The signed band is the slow part; M14 compiles it.
+
+`examples/heat_conduction.py`, largest temperature error on the ring (R = 50 mm, r = 25 mm):
+
+| h mm | staircase | with distances |
+|---|---|---|
+| 5 | 4.4e-2 | 9.8e-4 |
+| 2.5 | 3.2e-2 | 2.5e-4 |
+| 1.25 | 1.9e-2 | 6.2e-5 |
+| 0.625 | 8.4e-3 | 1.6e-5 |
