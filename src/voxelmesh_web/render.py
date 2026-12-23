@@ -44,9 +44,14 @@ VIEWS = {
     )
 }
 _AXIS_COLORS = ("red", "green", "blue")
-_REFERENCE_COLOR = "#e8590c"
-_TILT_COLOR = "#1c7ed6"
-_START_COLOR = "#2f9e44"
+# Colours of the reference in the view (and of its key in the panel). They differ from the red,
+# green and blue of the X, Y, Z axes and from each other, so that each can be told at a glance.
+REFERENCE_COLORS = {
+    "plane": "#e8590c",  # orange: the translucent reference plane
+    "tilt": "#d6336c",  # magenta: the axis the plane is tilted about
+    "start": "#0c8599",  # teal: the axis the meshing direction starts along
+    "direction": "#7048e8",  # violet, dotted: the meshing direction e1
+}
 _REFERENCE_MARGIN = 0.25  # the 3D reference plane overhangs the grid box by this fraction per side
 
 
@@ -554,7 +559,7 @@ class Scene:
             self._put(
                 "reference3",
                 pv.PolyData(corners, faces=[4, 0, 1, 2, 3]),
-                color=_REFERENCE_COLOR,
+                color=REFERENCE_COLORS["plane"],
                 lighting=False,
                 opacity=0.3,
             )
@@ -569,17 +574,21 @@ class Scene:
         if guides is not None:
             tilt_axis, start_axis = guides
             for name, vector, color in (
-                ("reference_tilt", tilt_axis, _TILT_COLOR),
-                ("reference_start", start_axis, _START_COLOR),
+                ("reference_tilt", tilt_axis, REFERENCE_COLORS["tilt"]),
+                ("reference_start", start_axis, REFERENCE_COLORS["start"]),
             ):
                 if vector is not None:
                     line = pv.PolyData(
                         np.array([centre - half * vector, centre + half * vector]), lines=[2, 0, 1]
                     )
-                    self._put(name, line, color=color, line_width=2.0, lighting=False)
+                    self._put(name, line, color=color, line_width=3.0, lighting=False)
         name = "reference_e1" if dim == 3 else "reference2"  # the dotted meshing direction
         self._put(
-            name, _dashed(ends[0], ends[1]), color=_REFERENCE_COLOR, line_width=3.0, lighting=False
+            name,
+            _dashed(ends[0], ends[1]),
+            color=REFERENCE_COLORS["direction"],
+            line_width=3.0,
+            lighting=False,
         )
 
     def show_mesh(
@@ -785,6 +794,7 @@ def set_color(number: int) -> str:
 __all__ = [
     "GEOMETRY_MODES",
     "MESH_MODES",
+    "REFERENCE_COLORS",
     "CameraState",
     "Scene",
     "camera_path",

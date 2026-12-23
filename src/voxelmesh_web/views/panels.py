@@ -15,6 +15,7 @@ from typing import Any
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
+from voxelmesh_web.render import REFERENCE_COLORS
 from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_LINE_ITEMS, REFERENCE_TILT_ITEMS
 from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
 
@@ -291,6 +292,52 @@ def _formula_inputs() -> None:
         _pair(("fw_y0", "y from"), ("fw_y1", "y to"))
 
 
+def _key(kind: str, color: str, title: str, text: str, **extra: Any) -> None:
+    """One row of a colour key: a swatch like the drawn item, its name and what it means."""
+    swatch = {
+        "plane": f"width:22px;height:14px;background:{color};opacity:0.45;border:1px solid {color}",
+        "line": f"width:22px;height:0;border-top:3px solid {color}",
+        "dotted": f"width:22px;height:0;border-top:3px dotted {color}",
+    }[kind]
+    with html.Div(classes="d-flex align-start mb-2", style="gap:10px", **extra):
+        html.Div(style=f"flex:none;margin-top:5px;{swatch}")
+        with html.Div(classes="text-body-2"):
+            html.Span(title, classes="font-weight-medium", style=f"color:{color}")
+            html.Span(" " + text, classes="text-medium-emphasis")
+
+
+def _reference_key() -> None:
+    """What the colours of the reference in the view mean."""
+    _heading("Colours in the view")
+    colors = REFERENCE_COLORS
+    _key(
+        "plane",
+        colors["plane"],
+        "Reference plane",
+        "(orange): the plane you tilt. The mesh is built parallel to it.",
+        v_if="dimension >= 3",
+    )
+    _key(
+        "line",
+        colors["tilt"],
+        "Tilt axis",
+        "(magenta): the line the plane is turned about.",
+        v_if="dimension >= 3",
+    )
+    _key(
+        "line",
+        colors["start"],
+        "Start axis",
+        "(teal): axis 1 or 2 that the angle is measured from.",
+    )
+    _key(
+        "dotted",
+        colors["direction"],
+        "Meshing direction",
+        "(violet, dotted): the start axis turned by the angle. It is e₁ of the grid.",
+    )
+
+
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note(
         "The reference gives the direction of the voxel mesh. The model is not turned; the grid "
@@ -300,6 +347,7 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
         with html.Div(style="flex:1"):
             _check("show_reference", "Show the reference in the view")
         _button("Default", actions["reference_default"])
+    _reference_key()
     with html.Div(v_if="dimension >= 3"):
         _heading("Reference plane")
         _select(
@@ -320,8 +368,8 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _field(
         "ref_spin",
         "Angle (deg)",
-        "Deviation of the dotted line from that axis, counter-clockwise. In 3D the line lies "
-        "in the tilted plane.",
+        "Deviation of the dotted line from the start axis, counter-clockwise. In 3D the line "
+        "lies in the tilted plane.",
     )
 
 

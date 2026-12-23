@@ -1347,3 +1347,20 @@ def test_the_reference_is_not_drawn_in_the_geometry_step(tmp_path: Path) -> None
     actors = session.scene.plotter.renderer.actors
     for name in ("reference3", "reference_e1", "reference_tilt", "reference_start"):
         assert name not in actors or not actors[name].visibility
+
+
+def test_reference_colours_in_the_key_match_the_drawing(tmp_path: Path) -> None:
+    from voxelmesh_web.render import REFERENCE_COLORS
+
+    assert len(set(REFERENCE_COLORS.values())) == 4  # each item has a colour of its own
+    session = _box_session(tmp_path)
+    session.state.update(ref_tilt="30", ref_tilt_axis="y", node="frame")
+    session.redraw()
+    actors = session.scene.plotter.renderer.actors
+    for actor, key in (
+        ("reference3", "plane"),
+        ("reference_tilt", "tilt"),
+        ("reference_start", "start"),
+        ("reference_e1", "direction"),
+    ):
+        assert actors[actor].prop.color.hex_rgb.lower() == REFERENCE_COLORS[key].lower(), actor
