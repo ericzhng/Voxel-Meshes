@@ -45,6 +45,7 @@ VIEWS = {
 }
 _AXIS_COLORS = ("red", "green", "blue")
 _REFERENCE_COLOR = "#e8590c"
+_REFERENCE_MARGIN = 0.25  # the 3D reference plane overhangs the grid box by this fraction per side
 
 
 def nice_step(extent: float, divisions: int = 10) -> float:
@@ -493,8 +494,8 @@ class Scene:
         """The reference, and translucent planes at the fixed grid lines of a 3D mesh.
 
         The reference is orange: in 2D the line along ``e1`` at the start of ``e2``, in 3D the
-        plane perpendicular to ``e3`` through the middle of the grid (so it cuts the model), with
-        a line along ``e1``. The mesh is built parallel to it.
+        plane perpendicular to ``e3`` through the middle of the grid (so it cuts the model) and a
+        little beyond it, with a line along ``e1``. The mesh is built parallel to it.
         """
         dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
@@ -507,15 +508,21 @@ class Scene:
                     self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
         a = dim - 1  # perpendicular to e3 (3D) or e2 (2D): the line or plane is along e1
         if dim == 3:
+            # Larger than the grid box, so the plane reaches out past the model's surface.
+            margin = _REFERENCE_MARGIN * (high - low)
+            margin[a] = 0.0
+            wide_low, wide_high = low - margin, high + margin
             self._put(
                 "reference3",
-                _plane(frame, low, high, a, 0.5 * (low[a] + high[a])),
+                _plane(frame, wide_low, wide_high, a, 0.5 * (low[a] + high[a])),
                 color=_REFERENCE_COLOR,
                 lighting=False,
                 opacity=0.3,
             )
             mid = 0.5 * (low + high)
-            ends = frame.to_global(np.array([[low[0], mid[1], mid[2]], [high[0], mid[1], mid[2]]]))
+            ends = frame.to_global(
+                np.array([[wide_low[0], mid[1], mid[2]], [wide_high[0], mid[1], mid[2]]])
+            )
         else:
             ends = frame.to_global(np.array([[low[0], low[1]], [high[0], low[1]]]))
         name = "reference_e1" if dim == 3 else "reference2"  # the dotted meshing direction
