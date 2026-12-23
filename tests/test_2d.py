@@ -18,6 +18,7 @@ from voxelmesh.geometry import TriSurface, shapes
 from voxelmesh.geometry.implicit import implicit_loops
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.section import region_from_planar_surface, slice_surface
+from voxelmesh.io.cad import read_cad_face
 from voxelmesh.io.stl import write_stl
 from voxelmesh.voxelize.fraction2d import fraction_2d
 
@@ -131,6 +132,17 @@ def test_slice_through_mesh_vertices_is_closed(normal: list[float]) -> None:
     n = 24
     cut = slice_surface(_ringed_prism(n), [0, 0, 1.0], normal)
     assert cut.area() == pytest.approx(0.5 * n * np.sin(2 * np.pi / n), rel=1e-12)
+
+
+def test_tight_chord_tolerance_on_a_flat_face() -> None:
+    pytest.importorskip("gmsh")
+    path = Path(__file__).parents[1] / "examples" / "models" / "annulus_2d.step"
+    region = read_cad_face(path, chord_tolerance=1e-7)
+    used = region.vertices[np.unique(region.segments)]
+    radius = np.hypot(used[:, 0], used[:, 1])
+    outer = used[radius > 0.04]
+    angle = np.sort(np.arctan2(outer[:, 1], outer[:, 0]))
+    assert 0.05 * np.max(np.diff(angle)) ** 2 / 8 < 1.5e-7
 
 
 def test_slice_job(tmp_path: Path) -> None:

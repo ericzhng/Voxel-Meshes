@@ -54,8 +54,13 @@ def _session() -> Iterator[Any]:
                 gmsh.finalize()
 
 
-def _import(gmsh: Any, path: Path, units: str, chord_tolerance: float | None) -> float:
-    """Load a CAD file and set the tessellation size; returns the scale to metres."""
+def _import(
+    gmsh: Any, path: Path, units: str, chord_tolerance: float | None, finest: int = 512
+) -> float:
+    """Load a CAD file and set the tessellation size; returns the scale to metres.
+
+    ``finest`` caps the segments per circle that a tight ``chord_tolerance`` can ask for.
+    """
     if path.suffix.lower() not in SUFFIXES:
         raise ValueError(f"not a CAD file: {path}")
     if not path.is_file():
@@ -75,7 +80,7 @@ def _import(gmsh: Any, path: Path, units: str, chord_tolerance: float | None) ->
     radius = 0.5 * math.dist(box[:3], box[3:])
     tolerance = chord_tolerance / scale if chord_tolerance else 1e-3 * radius
     # Sagitta of a circle of radius R cut into N chords is about R (pi / N)^2 / 2.
-    segments = min(max(math.ceil(math.pi * math.sqrt(radius / (2 * tolerance))), 16), 512)
+    segments = min(max(math.ceil(math.pi * math.sqrt(radius / (2 * tolerance))), 16), finest)
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", segments)
     gmsh.option.setNumber("Mesh.MeshSizeMin", 2 * math.pi * radius / (4 * segments))
     gmsh.option.setNumber("Mesh.MeshSizeMax", radius / 10)
@@ -338,7 +343,9 @@ def read_cad_face(
     """
     path = Path(path)
     with _session() as gmsh:
-        scale = _import(gmsh, path, units, chord_tolerance)
+        # Only its curves shape a flat region, so they may be cut much finer than a solid.
+        scale = _import(gmsh, path, units, chord_tolerance, finest=4096)
+        gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
         faces = [int(tag) for _, tag in gmsh.model.getEntities(2)]
         if face is not None and face not in faces:
             raise ValueError(f"no CAD face {face}; the file has {faces}")
