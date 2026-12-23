@@ -10,7 +10,9 @@ Two cases with exact solutions show what a solver needs from the file:
   solved once on the staircase of kept cells and once with the distances to the true surface
   (Shortley-Weller).
 
-Run with ``python examples/heat_conduction.py``.
+Run with ``python examples/heat_conduction.py``, or give it the compact file of the two-layer
+slab, with face sets "bottom" and "top", that you downloaded from the web page
+(``docs/GUIDE.md``): ``python examples/heat_conduction.py mesh.h5``.
 
 Author: Hui Zhang
 Contact: buaa.zhanghui@gmail.com
@@ -19,6 +21,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import logging
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -46,7 +49,7 @@ def _mesh_file(job: dict[str, Any], folder: Path) -> dict[str, Any]:
 
 
 def slab(h: float, folder: Path) -> float:
-    """Solve the two-layer slab, T = 0 K at the bottom and 1 K at the top, sides insulated.
+    """Mesh the two-layer slab and solve it with :func:`solve_slab`.
 
     Args:
         h: Cell size (m); 2 mm or 1 mm fit both layers exactly.
@@ -63,7 +66,24 @@ def slab(h: float, folder: Path) -> float:
             {"name": "top", "select": {"side": "e3_max"}},
         ],
     }
-    data = _mesh_file(job, folder)
+    return solve_slab(_mesh_file(job, folder))
+
+
+def solve_slab(data: dict[str, Any]) -> float:
+    """Solve the two-layer slab, T = 0 K at the bottom and 1 K at the top, sides insulated.
+
+    Args:
+        data: Arrays of its compact file, with face sets ``bottom`` and ``top``.
+
+    Returns:
+        Largest error (K) against the exact solution.
+
+    Raises:
+        ValueError: If the file has no materials or lacks one of the two sets.
+    """
+    for needed in ("cell/material", "sets/bottom/ids", "sets/top/ids"):
+        if needed not in data:
+            raise ValueError(f"the file has no {needed}; see docs/GUIDE.md")
     mask = data["cell/mask"].astype(bool)
     widths = [np.diff(data[f"nodes/e{a + 1}"]) for a in range(3)]
     size = np.meshgrid(*widths, indexing="ij")
@@ -215,6 +235,10 @@ def main() -> None:
     """Run both cases and report the errors."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     logging.getLogger("voxelmesh").setLevel(logging.WARNING)
+    if len(sys.argv) > 1:
+        error = solve_slab(api.read_fields(sys.argv[1]))
+        _log.info("two-layer slab from %s: error %.1e K", sys.argv[1], error)
+        return
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         _log.info("two-layer slab, h = 2 mm: error %.1e K", slab(0.002, folder))

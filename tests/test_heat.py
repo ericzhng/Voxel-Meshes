@@ -22,6 +22,11 @@ def test_two_layer_slab_is_exact(tmp_path: Path) -> None:
     assert EXAMPLE["slab"](0.002, tmp_path) < 1e-10
 
 
+def test_a_file_without_the_sets_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="sets/bottom/ids"):
+        EXAMPLE["solve_slab"]({"cell/material": None})
+
+
 def test_distances_give_second_order_on_a_curved_boundary(tmp_path: Path) -> None:
     ring = EXAMPLE["ring"]
     coarse, fine = ring(0.005, tmp_path, True), ring(0.0025, tmp_path, True)
