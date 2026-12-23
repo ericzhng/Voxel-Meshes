@@ -22,6 +22,7 @@ from numpy.typing import NDArray
 
 from voxelmesh import api
 from voxelmesh_web import picking, project, snapping
+from voxelmesh_web.estimate import CGNS_BYTES_PER_CELL, estimate_rows, thin_note
 from voxelmesh_web.forms import form_state, refinement_zone, set_rule
 from voxelmesh_web.gridlines import (
     line_warnings,
@@ -99,8 +100,6 @@ VIEW_KEYS = (
 
 
 # Statistics in SI units that the table shows in millimetres: name -> (power of the length, suffix).
-# Measured: 747 MB for 256^3 cells, structured layout without compression.
-_CGNS_BYTES_PER_CELL = 45
 _MAX_SETTINGS_BYTES = 1 << 20
 _STAT_UNITS = {
     "cell_size_min": (1, "mm"),
@@ -200,7 +199,7 @@ def _hole_around(
 
 def size_note(cells: int) -> str:
     """Advice for a grid box whose CGNS file is large; empty below about 1 GB."""
-    size = cells * _CGNS_BYTES_PER_CELL / 1e9
+    size = cells * CGNS_BYTES_PER_CELL / 1e9
     if size < 1.0:
         return ""
     return (
@@ -254,6 +253,8 @@ def view_state() -> dict[str, Any]:
         "show_pinch": True,
         "show_thin": False,  # outline the cells in runs shorter than three
         "suggested_h": "",  # mm; a size that puts the flat faces on grid lines
+        "estimate_rows": [],  # what meshing the grid will cost
+        "thin_note": "",  # a warning of walls under three cells thick
         "solid_rows": [],  # the bodies of a model with several, and their materials
         "material_legend": [],  # name and colour of each material
         "color_by": "material",  # of the mesh, where it has materials
@@ -871,6 +872,24 @@ class Controller:
             text += f" (above the budget of {api.CELL_BUDGET:,})"
         self.state["estimate"] = text
         self._suggest(job)
+        if self.state["node"] == "apply":
+            self.estimate_mesh()
+
+    def estimate_mesh(self) -> None:
+        """Say what meshing will cost and warn of thin walls, on the Meshing step."""
+        self.state["estimate_rows"], self.state["thin_note"] = [], ""
+        if self.geometry is None:
+            return
+        job = self._job()
+        frame = api.make_frame(job.frame, self.geometry)
+        grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
+        materials = len({row["material"] for row in self.state["solid_rows"]})
+        self.state["estimate_rows"] = estimate_rows(
+            grid.n_cells, materials, bool(self.state["compress"])
+        )
+        if grid.n_cells <= api.CELL_BUDGET:
+            walls = api.thin_walls(self.geometry, frame, grid)
+            self.state["thin_note"] = thin_note(walls)
 
     def _suggest(self, job: api.MeshJob) -> None:
         """Offer a cell size that puts the flat faces on grid lines, in exact spacing."""
@@ -1470,6 +1489,8 @@ class Controller:
             "cad_faces",
             "plot_svg",
             "estimate",
+            "estimate_rows",
+            "thin_note",
             "solid_rows",
             "material_legend",
             "mesh_note",

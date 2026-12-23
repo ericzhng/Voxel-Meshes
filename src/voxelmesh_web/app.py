@@ -483,6 +483,8 @@ def create_server(
     def on_node(node: str, **_: Any) -> None:
         nonlocal shown_node
         state.pick_mode = ""  # picking belongs to the form that started it
+        if node == "apply":
+            session.guard(session.estimate_mesh)
 
         def step(name: str) -> str:
             return "grid" if name in GRID_NODES else name

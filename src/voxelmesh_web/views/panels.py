@@ -776,6 +776,21 @@ def _apply_panel(actions: dict[str, Callable[..., Any]]) -> None:
     with _advanced():
         _field("samples", "Rays per cell and axis", type="number")
         _field("min_component", "Drop pieces smaller than (cells)", type="number")
+    with (
+        v3.VTable(density="compact", v_if="estimate_rows.length", classes="mb-3"),
+        html.Tbody(),
+        html.Tr(v_for="row in estimate_rows", key="row.name"),
+    ):
+        html.Td("{{ row.name }}", classes="text-medium-emphasis")
+        html.Td("{{ row.value }}", classes="text-right")
+    v3.VAlert(
+        v_if="thin_note",
+        text=("thin_note",),
+        type="warning",
+        variant="tonal",
+        density="compact",
+        classes="text-body-2 mb-3",
+    )
     _button("Generate mesh", actions["apply"], primary=True, disabled=("busy || !model_info",))
 
 
