@@ -203,6 +203,20 @@ class VoxelizeSpec:
 
 
 @dataclass
+class MaterialSpec:
+    """One material made of one or more solids of the model.
+
+    Attributes:
+        name: Material name.
+        solids: Solid numbers, counted from 1, or solid names. A name stands for every solid
+            that has it.
+    """
+
+    name: str
+    solids: list[int | str]
+
+
+@dataclass
 class SetRule:
     """Rule defining a named face, edge or node set."""
 
@@ -241,6 +255,7 @@ class MeshJob:
     voxelize: VoxelizeSpec = field(default_factory=VoxelizeSpec)
     sets: list[SetRule] = field(default_factory=list)
     output: OutputSpec = field(default_factory=OutputSpec)
+    materials: list[MaterialSpec] = field(default_factory=list)
 
     def validate(self) -> None:
         """Check value ranges and cross-field consistency.
@@ -304,6 +319,14 @@ class MeshJob:
             raise ValueError("voxelize.pinch must be fill, remove or report")
         if v.leaky not in ("error", "winding"):
             raise ValueError("voxelize.leaky must be error or winding")
+        materials = [material.name for material in self.materials]
+        if len(set(materials)) != len(materials):
+            raise ValueError("material names must be unique")
+        for material in self.materials:
+            if not material.name or "/" in material.name or len(material.name.encode()) > 32:
+                raise ValueError(f"material name {material.name!r} must be 1-32 bytes without '/'")
+            if not material.solids:
+                raise ValueError(f"material {material.name!r} has no solids")
         names = [rule.name for rule in self.sets]
         if len(set(names)) != len(names):
             raise ValueError("set names must be unique")

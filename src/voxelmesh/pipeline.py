@@ -41,6 +41,7 @@ from voxelmesh.stats import mesh_statistics
 from voxelmesh.units import unit_scale
 from voxelmesh.voxelize import fraction_3d
 from voxelmesh.voxelize.fraction2d import fraction_2d
+from voxelmesh.voxelize.materials import SolidFractions, fill_materials, fraction_solids
 from voxelmesh.voxelize.winding import fraction_winding
 
 _log = logging.getLogger(__name__)
@@ -48,6 +49,9 @@ _log = logging.getLogger(__name__)
 CELL_BUDGET = limits.MAX_CELLS
 # Round-off allowance so a cell that is exactly at the threshold is kept.
 _KEEP_TOLERANCE = 1e-6
+# Solids are reported as overlapping when this part of one of them is claimed by others;
+# less comes from curved faces that two solids tessellate differently.
+_OVERLAP = 1e-3
 
 Progress = Callable[[float, str], None]
 Geometry = TriSurface | PolyRegion
@@ -222,8 +226,87 @@ def suggest_size(job: MeshJob, geometry: Geometry) -> float | None:
     return _suggest_size([float(v) for v in low], faces, h, extent)
 
 
+def material_table(job: MeshJob, geometry: Geometry) -> tuple[list[str], list[int]]:
+    """Materials of a model with several solids.
+
+    Materials of ``job.materials`` come first, in their order; every solid they leave out is a
+    material of its own.
+
+    Args:
+        job: Job; its ``materials`` are used.
+        geometry: Its geometry.
+
+    Returns:
+        The material names, and the material number (from 1) of each solid. Both are empty for
+        a model of one solid.
+
+    Raises:
+        ValueError: For an unknown or doubly used solid, or materials given for one solid.
+    """
+    solids = geometry.solids if isinstance(geometry, TriSurface) else ()
+    if not solids:
+        if job.materials:
+            raise ValueError("materials need a model with several solids")
+        return [], []
+    names: list[str] = []
+    number = [0] * len(solids)
+    for material in job.materials:
+        names.append(material.name)
+        for wanted in material.solids:
+            if isinstance(wanted, int):
+                found = [wanted - 1] if 1 <= wanted <= len(solids) else []
+            else:
+                found = [i for i, s in enumerate(solids) if s.name == wanted]
+            if not found:
+                raise ValueError(
+                    f"material {material.name!r}: no solid {wanted!r}; "
+                    f"the model has {[s.name for s in solids]}"
+                )
+            for i in found:
+                if number[i]:
+                    raise ValueError(f"solid {wanted!r} is in two materials")
+                number[i] = len(names)
+    for i, solid in enumerate(solids):
+        if number[i]:
+            continue
+        base = solid.name.replace("/", "_").encode()[:26].decode(errors="ignore") or "solid"
+        name, again = base, 1
+        while name in names:
+            again += 1
+            name = f"{base}_{again}"
+        names.append(name)
+        number[i] = len(names)
+    return names, number
+
+
+def _material_volumes(
+    geometry: TriSurface, number: list[int], found: SolidFractions
+) -> list[float]:
+    """Volume (m^3) that each material should have, after overlaps are given away."""
+    volumes = [0.0] * max(number)
+    overlapped = []
+    for index, solid in enumerate(geometry.solids):
+        exact = solid.exact_volume
+        if exact is None:
+            exact = geometry.solid_surface(index).volume()
+        volumes[number[index] - 1] += max(exact - float(found.covered[index]), 0.0)
+        if found.covered[index] > _OVERLAP * found.volume[index]:
+            overlapped.append(solid.name)
+    if overlapped:
+        _log.warning(
+            "solids overlap; the smaller one keeps the shared space. Partly given away: %s",
+            ", ".join(overlapped),
+        )
+    return volumes
+
+
 def classify(
-    job: MeshJob, grid: RectilinearGrid, frame: Frame, fraction: NDArray[np.float32]
+    job: MeshJob,
+    grid: RectilinearGrid,
+    frame: Frame,
+    fraction: NDArray[np.float32],
+    material: NDArray[np.int32] | None = None,
+    material_names: tuple[str, ...] = (),
 ) -> VoxelMesh:
     """Apply the keep rule, pinch cleanup and island removal."""
     settings = job.voxelize
@@ -233,7 +316,9 @@ def classify(
     # Filling or removing goes on until no contact is left, and dropping whole components
     # cannot make a new one.
     pinches = None if settings.pinch == "report" else 0
-    return VoxelMesh(grid, frame, fraction, keep, added & keep, pinches)
+    if material is not None:
+        material = fill_materials(material, keep)
+    return VoxelMesh(grid, frame, fraction, keep, added & keep, pinches, material, material_names)
 
 
 def _fractions(
@@ -287,14 +372,32 @@ def run(
         geometry = require_closed(geometry)
     if isinstance(geometry, TriSurface) != (job.input.dimension == 3):
         raise ValueError("geometry does not match input.dimension")
+    names, number = material_table(job, geometry)
     frame = make_frame(job.frame, geometry)
     report(0.15, "building grid")
     grid = make_grid(job, geometry, frame, cell_budget)
     report(0.25, f"computing inside fractions of {grid.n_cells} cells")
     local = frame.to_local(geometry.vertices)
-    pieces, tags, reference, fraction = _fractions(job, grid, geometry, local)
+    material, material_volumes = None, None
+    if isinstance(geometry, TriSurface) and geometry.solids:
+        x, y, z = grid.nodes
+        found = fraction_solids(
+            local,
+            [s.triangles for s in geometry.solids],
+            number,
+            x,
+            y,
+            z,
+            job.voxelize.samples_per_axis,
+        )
+        material, fraction = found.material, found.fraction
+        material_volumes = _material_volumes(geometry, number, found)
+        pieces, tags = local[geometry.triangles], geometry.face_tag
+        reference = sum(material_volumes)
+    else:
+        pieces, tags, reference, fraction = _fractions(job, grid, geometry, local)
     report(0.8, "classifying cells")
-    mesh = classify(job, grid, frame, fraction)
+    mesh = classify(job, grid, frame, fraction, material, tuple(names))
     report(0.85, "resolving named sets")
     sets = resolve_sets(
         job.sets,
@@ -305,7 +408,7 @@ def run(
         job.output.auto_patches,
     )
     report(0.9, "collecting statistics")
-    statistics = mesh_statistics(mesh, reference)
+    statistics = mesh_statistics(mesh, reference, material_volumes)
     statistics["patches"] = {s.name: len(s.ids) for s in sets}
     report(1.0, "done")
     return MeshResult(job, geometry, mesh, statistics, sets)

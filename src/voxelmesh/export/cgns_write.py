@@ -36,6 +36,8 @@ def _pad(mesh: VoxelMesh, layers: int) -> VoxelMesh:
         np.pad(mesh.fraction, layers),
         np.pad(mesh.cell_mask, layers),
         np.pad(mesh.pinch_filled, layers),
+        material=None if mesh.material is None else np.pad(mesh.material, layers),
+        material_names=mesh.material_names,
     )
 
 

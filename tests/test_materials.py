@@ -16,9 +16,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from voxelmesh import api
 from voxelmesh.geometry import shapes
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.io import load_surface
+from voxelmesh.voxelize import fraction_3d
+from voxelmesh.voxelize.materials import fill_materials, fraction_solids
 
 gmsh = pytest.importorskip("gmsh")
 
@@ -117,3 +120,139 @@ def test_3mf_items_are_solids(tmp_path: Path) -> None:
 
 def test_3mf_single_item_has_no_solids(tmp_path: Path) -> None:
     assert load_surface(_write_3mf(tmp_path / "m.3mf", [("a", 0, 4)])).solids == ()
+
+
+def _boxes(*corners: tuple[tuple[float, ...], tuple[float, ...]]) -> tuple[Any, list[Any]]:
+    """Vertices shared by several boxes, and the triangle list of each."""
+    vertices, solids, offset = [], [], 0
+    for low, high in corners:
+        box = shapes.box(low, high)
+        vertices.append(box.vertices)
+        solids.append(box.triangles + offset)
+        offset += len(box.vertices)
+    return np.concatenate(vertices), solids
+
+
+def test_fractions_touching_boxes() -> None:
+    vertices, solids = _boxes(((0, 0, 0), (1.5, 2, 2)), ((1.5, 0, 0), (4, 2, 2)))
+    nodes = np.arange(5.0), np.arange(3.0), np.arange(3.0)
+    out = fraction_solids(vertices, solids, [1, 2], *nodes)
+    np.testing.assert_allclose(out.fraction, 1.0, atol=1e-6)
+    # The cell from 1 to 2 is half of each; the smaller solid keeps it.
+    assert out.material[:, 0, 0].tolist() == [1, 1, 2, 2]
+    np.testing.assert_allclose(out.volume, [6.0, 10.0], rtol=1e-12)
+    np.testing.assert_allclose(out.covered, 0.0, atol=1e-12)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_smaller_solid_claims_an_overlap(swap: bool) -> None:
+    large, small = ((0, 0, 0), (5, 2, 2)), ((4, 0, 0), (8, 2, 2))
+    vertices, solids = _boxes(*((small, large) if swap else (large, small)))
+    nodes = np.arange(9.0), np.arange(3.0), np.arange(3.0)
+    out = fraction_solids(vertices, solids, [1, 2], *nodes)
+    np.testing.assert_allclose(out.fraction, 1.0, atol=1e-6)
+    small_id, large_id = (1, 2) if swap else (2, 1)
+    assert out.material[:, 0, 0].tolist() == [large_id] * 4 + [small_id] * 4
+    assert out.covered[large_id - 1] == pytest.approx(4.0)
+    assert out.covered[small_id - 1] == pytest.approx(0.0)
+
+
+def test_nested_solid_stays() -> None:
+    vertices, solids = _boxes(((0, 0, 0), (4, 4, 4)), ((1, 1, 1), (3, 3, 3)))
+    nodes = (np.arange(5.0),) * 3
+    out = fraction_solids(vertices, solids, [1, 2], *nodes)
+    np.testing.assert_allclose(out.fraction, 1.0, atol=1e-6)
+    assert np.count_nonzero(out.material == 2) == 8
+    assert np.count_nonzero(out.material == 1) == 56
+    assert out.covered.tolist() == pytest.approx([8.0, 0.0])
+
+
+def test_one_solid_matches_the_plain_kernel() -> None:
+    torus = shapes.torus(1.0, 0.35).scaled(np.array([1.0, 0.8, 1.2]))
+    nodes = [np.linspace(-1.5, 1.5, n) for n in (23, 17, 11)]
+    plain = fraction_3d(torus.vertices, torus.triangles, *nodes)
+    out = fraction_solids(torus.vertices, [torus.triangles], [1], *nodes)
+    np.testing.assert_allclose(out.fraction, plain, atol=1e-6)
+    np.testing.assert_array_equal(out.material > 0, plain > 1e-6)
+
+
+def test_parts_of_one_material_add_up() -> None:
+    vertices, solids = _boxes(
+        ((0, 0, 0), (0.3, 1, 1)), ((0.3, 0, 0), (0.6, 1, 1)), ((0.6, 0, 0), (1, 1, 1))
+    )
+    nodes = (np.array([0.0, 1.0]),) * 3
+    out = fraction_solids(vertices, solids, [2, 2, 1], *nodes)
+    assert out.material.item() == 2
+    assert out.fraction.item() == pytest.approx(1.0)
+
+
+def test_fill_materials_reaches_every_kept_cell() -> None:
+    material = np.array([[3, 0, 0, 0, 2]], np.int32)
+    mask = np.array([[True, True, True, False, False]])
+    assert fill_materials(material, mask).tolist() == [[3, 3, 3, 0, 0]]
+    assert fill_materials(np.zeros((1, 3), np.int32), np.ones((1, 3), bool)).tolist() == [[1, 1, 1]]
+
+
+def _job(path: Path, h: float, **more: Any) -> Any:
+    return api.job_from_dict(
+        {"input": {"path": str(path)}, "grid": {"h": h, "auto_snap": True}, **more}
+    )
+
+
+def _table(result: Any) -> dict[str, tuple[int, float]]:
+    """Cells and volume in mm^3 of each material."""
+    return {m["name"]: (m["cells"], m["volume"] * 1e9) for m in result.statistics["materials"]}
+
+
+def _overlapping(occ: Any) -> None:
+    occ.addBox(0, 0, 0, 50, 50, 50)
+    occ.addBox(40, 0, 0, 40, 50, 50)
+
+
+@pytest.mark.parametrize(
+    ("build", "volumes"),
+    [
+        (_touching, [100_000.0, 150_000.0]),
+        (_buried, [936_000.0, 64_000.0]),
+        # 50 and 40 mm boxes sharing 10 mm: the smaller keeps it.
+        (_overlapping, [100_000.0, 100_000.0]),
+    ],
+)
+def test_run_gives_each_material_its_volume(
+    tmp_path: Path, build: Callable[[Any], None], volumes: list[float]
+) -> None:
+    path = _write(tmp_path / "a.step", build)
+    result = api.run(_job(path, 0.01))
+    total = sum(volumes)
+    assert result.statistics["volume"] * 1e9 == pytest.approx(total, rel=1e-6)
+    assert result.statistics["geometry_volume"] * 1e9 == pytest.approx(total, rel=1e-6)
+    rows = result.statistics["materials"]
+    assert sorted(m["volume"] * 1e9 for m in rows) == pytest.approx(sorted(volumes), rel=1e-6)
+    for row in rows:
+        assert row["volume_error_percent"] == pytest.approx(0.0, abs=1e-4)
+    mesh = result.mesh
+    assert mesh.material is not None
+    np.testing.assert_array_equal(mesh.material > 0, mesh.cell_mask)
+
+
+def test_materials_group_and_name_solids(tmp_path: Path) -> None:
+    path = _write(tmp_path / "a.step", _touching)
+    names = [s.name for s in load_surface(path).solids]
+    assert names == ["solid_1", "solid_2"]  # not the STEP writer's automatic label
+    grouped = api.run(_job(path, 0.01, materials=[{"name": "steel", "solids": [1, 2]}]))
+    assert _table(grouped) == {"steel": (250, pytest.approx(250_000.0))}
+    second = api.run(_job(path, 0.01, materials=[{"name": "copper", "solids": [2]}]))
+    assert second.mesh.material_names == ("copper", names[0])
+    for wanted in ([3], ["nothing"]):
+        with pytest.raises(ValueError, match="no solid"):
+            api.run(_job(path, 0.01, materials=[{"name": "a", "solids": wanted}]))
+    twice = [{"name": "a", "solids": [1]}, {"name": "b", "solids": [1]}]
+    with pytest.raises(ValueError, match="two materials"):
+        api.run(_job(path, 0.01, materials=twice))
+
+
+def test_materials_need_several_solids(tmp_path: Path) -> None:
+    path = _write(tmp_path / "b.step", lambda occ: occ.addBox(0, 0, 0, 10, 10, 10))
+    assert api.run(_job(path, 0.005)).mesh.material is None
+    with pytest.raises(ValueError, match="several solids"):
+        api.run(_job(path, 0.005, materials=[{"name": "a", "solids": [1]}]))

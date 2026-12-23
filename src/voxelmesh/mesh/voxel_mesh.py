@@ -35,6 +35,9 @@ class VoxelMesh:
         cell_mask: True for kept cells.
         pinch_filled: True for cells added to remove edge or corner contacts.
         pinches: Edge or corner contacts that are left, if already known; else ``None``.
+        material: For a model of several solids, the material number of each kept cell, from 1,
+            and 0 elsewhere; else ``None``.
+        material_names: Name of material ``i + 1``.
 
     The masks must not be changed after the mesh is made: ``boundary_faces`` is kept.
     """
@@ -45,6 +48,8 @@ class VoxelMesh:
     cell_mask: NDArray[np.bool_]
     pinch_filled: NDArray[np.bool_]
     pinches: int | None = None
+    material: NDArray[np.int32] | None = None
+    material_names: tuple[str, ...] = ()
 
     @property
     def dimension(self) -> int:
@@ -86,6 +91,29 @@ class VoxelMesh:
                 slab = slab @ other
             total += float(size * slab)
         return total
+
+    def material_totals(self) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
+        """Kept cells and their volume per material.
+
+        Returns:
+            Counts ``(M,)`` and volumes ``(M,)`` (m^3, or m^2 in 2D) of the materials in the
+            order of ``material_names``.
+
+        Raises:
+            ValueError: If the mesh has no materials.
+        """
+        if self.material is None:
+            raise ValueError("the mesh has no materials")
+        first, *rest = (self.grid.sizes(a) for a in range(self.dimension))
+        area = rest[0]
+        for size in rest[1:]:
+            area = np.multiply.outer(area, size)
+        bins = len(self.material_names) + 1
+        counts, volumes = np.zeros(bins, np.int64), np.zeros(bins)
+        for size, slab in zip(first, self.material, strict=True):
+            counts += np.bincount(slab.ravel(), minlength=bins)
+            volumes += float(size) * np.bincount(slab.ravel(), area.ravel(), minlength=bins)
+        return counts[1:], volumes[1:]
 
     def node_points(self, ijk: NDArray[np.int64]) -> NDArray[np.float64]:
         """Global coordinates ``(N, 3)`` of the nodes with indices ``(N, dimension)``."""

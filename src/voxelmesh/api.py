@@ -12,7 +12,7 @@ from voxelmesh.config import MeshJob, job_from_dict, job_to_dict, load_job, save
 from voxelmesh.export import read_cgns
 from voxelmesh.frame import Frame
 from voxelmesh.geometry.features import snap_coordinates
-from voxelmesh.geometry.model import TriSurface
+from voxelmesh.geometry.model import Solid, TriSurface
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.grid import RectilinearGrid
@@ -31,6 +31,7 @@ from voxelmesh.pipeline import (
     load_geometry,
     make_frame,
     make_grid,
+    material_table,
     run,
     suggest_size,
     update_sets,
@@ -47,6 +48,7 @@ __all__ = [
     "NamedSet",
     "PolyRegion",
     "RectilinearGrid",
+    "Solid",
     "TriSurface",
     "VoxelMesh",
     "boundary_faces",
@@ -63,6 +65,7 @@ __all__ = [
     "load_surface",
     "make_frame",
     "make_grid",
+    "material_table",
     "read_cgns",
     "run",
     "save_job",

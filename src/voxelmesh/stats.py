@@ -8,6 +8,7 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -33,16 +34,21 @@ def _max_aspect(mask: NDArray[np.bool_], sizes: list[NDArray[np.float64]]) -> fl
     return aspect
 
 
-def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> dict[str, Any]:
+def mesh_statistics(
+    mesh: VoxelMesh,
+    geometry_volume: float | None = None,
+    material_volumes: Sequence[float] | None = None,
+) -> dict[str, Any]:
     """Summarize a mesh.
 
     Args:
         mesh: The voxel mesh.
         geometry_volume: Reference volume (m^3), or area (m^2) in 2D.
+        material_volumes: Reference volume of each material, for a mesh with materials.
 
     Returns:
         Plain data: counts, grid shape, volumes, cell sizes, aspect ratio, grading, components
-        and remaining pinches.
+        and remaining pinches; with materials, ``materials`` lists each one's cells and volume.
     """
     grid = mesh.grid
     sizes = [grid.sizes(a) for a in range(grid.dimension)]
@@ -78,4 +84,20 @@ def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> di
     if geometry_volume:
         stats["geometry_volume"] = geometry_volume
         stats["volume_error_percent"] = 100.0 * (volume - geometry_volume) / geometry_volume
+    if mesh.material is not None:
+        counts, volumes = mesh.material_totals()
+        table = []
+        for index, name in enumerate(mesh.material_names):
+            row: dict[str, Any] = {
+                "id": index + 1,
+                "name": name,
+                "cells": int(counts[index]),
+                "volume": float(volumes[index]),
+            }
+            reference = material_volumes[index] if material_volumes else 0.0
+            if reference > 0:
+                row["geometry_volume"] = reference
+                row["volume_error_percent"] = 100.0 * (row["volume"] - reference) / reference
+            table.append(row)
+        stats["materials"] = table
     return stats

@@ -219,7 +219,12 @@ def read_cad(
         names = _names(gmsh, 2)
         bodies: list[Solid] = []
         if len(solids) > 1:
-            solid_names = _names(gmsh, 3)
+            # Solids that were never named get the writing program's label from OpenCASCADE.
+            solid_names = {
+                tag: name
+                for tag, name in _names(gmsh, 3).items()
+                if not name.startswith("Open CASCADE")
+            }
             for (_, tag), faces, volume in zip(solids, bounds, volumes, strict=True):
                 faces = [face for face in faces if len(meshed[face])]
                 wound = _outward(points, [meshed[face] for face in faces])
