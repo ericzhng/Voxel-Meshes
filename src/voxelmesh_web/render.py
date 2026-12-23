@@ -365,6 +365,7 @@ class Scene:
         # Set when the server moves the camera, so that the browser can follow.
         self.camera_moved = False
         self._actors: dict[str, Any] = {}
+        self._inputs: dict[str, pv.DataSet] = {}  # the data each actor's mapper reads
 
     @property
     def camera(self) -> Any:
@@ -392,13 +393,18 @@ class Scene:
             data.set_active_scalars(style["scalars"])
         actor = self._actors.get(name)
         if actor is None:
-            self._actors[name] = self.plotter.add_mesh(data, name=name, reset_camera=False, **style)
+            actor = self.plotter.add_mesh(data, name=name, reset_camera=False, **style)
+            self._actors[name], self._inputs[name] = actor, data
             return
-        actor.mapper.dataset.copy_from(data)
+        # Not ``actor.mapper.dataset``: with scalars, newer pyvista puts a filter before the
+        # mapper and may then hand out the filter's output, a copy that changes go nowhere.
+        held = self._inputs[name]
+        held.copy_from(data)
         if "scalars" in style:
-            actor.mapper.dataset.set_active_scalars(style["scalars"])
+            held.set_active_scalars(style["scalars"])
             if "clim" not in style:
-                actor.mapper.scalar_range = actor.mapper.dataset.get_data_range(style["scalars"])
+                actor.mapper.scalar_range = held.get_data_range(style["scalars"])
+        actor.mapper.update()
         actor.visibility = True
 
     def show_geometry(
