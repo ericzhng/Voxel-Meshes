@@ -328,5 +328,12 @@ def export(result: MeshResult, path: str | None = None) -> str:
     target = path or output.cgns
     if not target:
         raise ValueError("no output file: set output.cgns or pass a path")
-    write_cgns(target, result.mesh, output.layout, output.ghost_layers, result.sets)
+    write_cgns(
+        target,
+        result.mesh,
+        output.layout,
+        output.ghost_layers,
+        result.sets,
+        output.compression,
+    )
     return target

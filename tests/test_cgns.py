@@ -77,6 +77,50 @@ def test_unstructured_indices_are_one_based(tmp_path: Path) -> None:
     assert np.all(np.linalg.det(edges) > 0)
 
 
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_coordinates_of_a_tilted_grid(tmp_path: Path, dimension: int) -> None:
+    data: dict[str, Any] = {"frame": {"normal": [0.2, 0.3, 1.0], "direction": [1.0, 0.1, 0.0]}}
+    if dimension == 2:
+        implicit = {"f": "x**2 + 4*y**2 - 0.0001", "window": [-0.02, 0.02, -0.01, 0.01]}
+        data["input"] = {"dimension": 2, "implicit": implicit}
+    mesh = api.run(_job(tmp_path, **data)).mesh
+    write_cgns(tmp_path / "t.cgns", mesh)
+    zone = read_cgns(tmp_path / "t.cgns").zones["voxels"]
+    shape = tuple(n + 1 for n in mesh.grid.shape)
+    points = mesh.node_points(np.indices(shape).reshape(dimension, -1).T)
+    np.testing.assert_allclose(zone.coordinates, points.reshape(*shape, 3), rtol=0, atol=1e-15)
+
+
+def test_gzip_keeps_every_value(tmp_path: Path) -> None:
+    sets = [{"name": "right", "select": {"normal": "+e1"}}]
+    result = api.run(_job(tmp_path, grid={"h": 0.0008}, sets=sets))
+    mesh = result.mesh
+    for compression in ("none", "gzip"):
+        write_cgns(tmp_path / f"{compression}.cgns", mesh, "both", 1, result.sets, compression)
+    plain, packed = (read_cgns(tmp_path / f"{c}.cgns").zones for c in ("none", "gzip"))
+    for name, zone in plain.items():
+        np.testing.assert_array_equal(packed[name].coordinates, zone.coordinates)
+        for key, values in zone.cell_data.items():
+            np.testing.assert_array_equal(packed[name].cell_data[key], values)
+        for key, (_, points, _) in zone.bcs.items():
+            np.testing.assert_array_equal(packed[name].bcs[key][1], points)
+    sizes = [(tmp_path / f"{c}.cgns").stat().st_size for c in ("none", "gzip")]
+    assert sizes[1] < 0.5 * sizes[0]
+    with h5py.File(tmp_path / "gzip.cgns") as file:
+        dataset: Any = file["Base/voxels/CellData/CellMask/ data"]
+        assert dataset.compression == "gzip"
+
+
+def test_compression_is_a_job_setting(tmp_path: Path) -> None:
+    job = _job(tmp_path, grid={"h": 0.0008}, output={"compression": "gzip"})
+    api.export(api.run(job), str(tmp_path / "z.cgns"))
+    with h5py.File(tmp_path / "z.cgns") as file:
+        dataset: Any = file["Base/voxels/GridCoordinates/CoordinateX/ data"]
+        assert dataset.compression == "gzip"
+    with pytest.raises(ValueError, match="compression"):
+        _job(tmp_path, output={"compression": "zip"})
+
+
 @pytest.mark.web
 @pytest.mark.parametrize("layout", ["structured", "unstructured"])
 def test_vtk_reader_loads_the_file(tmp_path: Path, layout: str) -> None:

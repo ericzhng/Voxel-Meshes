@@ -205,12 +205,22 @@ class SetRule:
 
 @dataclass
 class OutputSpec:
-    """CGNS export settings."""
+    """CGNS export settings.
+
+    Attributes:
+        cgns: Output file.
+        layout: ``"structured"``, ``"unstructured"`` or ``"both"``.
+        ghost_layers: Layers of void cells added around the box.
+        auto_patches: Add one face set per CAD face.
+        compression: ``"none"``, or ``"gzip"`` for much smaller files that VTK and ParaView
+            open more slowly.
+    """
 
     cgns: str | None = None
     layout: str = "structured"
     ghost_layers: int = 0
     auto_patches: bool = False
+    compression: str = "none"
 
 
 @dataclass
@@ -279,6 +289,8 @@ class MeshJob:
             raise ValueError("output.layout must be structured, unstructured or both")
         if self.output.ghost_layers < 0:
             raise ValueError("output.ghost_layers must be >= 0")
+        if self.output.compression not in ("none", "gzip"):
+            raise ValueError("output.compression must be none or gzip")
 
 
 def _convert(value: Any, kind: Any, key: str) -> Any:

@@ -16,12 +16,13 @@ import h5py
 import numpy as np
 from numpy.typing import NDArray
 
-from voxelmesh.export.cgns_nodes import add, mark
-from voxelmesh.mesh.topology import BoundaryFaces, boundary_faces, face_edges
+from voxelmesh.export.cgns_nodes import Block, add, add_array, mark
+from voxelmesh.mesh.topology import BoundaryFaces, face_edges
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
 from voxelmesh.sets.named_set import NamedSet
 
 _AXES = "IJK"
+COMPRESSIONS = ("gzip", "none")
 _QUAD_4, _HEXA_8, _BAR_2 = 7, 17, 3
 
 
@@ -46,17 +47,51 @@ def _cell_fields(mesh: VoxelMesh) -> dict[str, NDArray[Any]]:
     }
 
 
-def _solution(zone: h5py.Group, name: str, location: str, fields: dict[str, NDArray[Any]]) -> None:
+def _solution(
+    zone: h5py.Group,
+    name: str,
+    location: str,
+    fields: dict[str, NDArray[Any]],
+    compression: str,
+) -> None:
     node = add(zone, name, "FlowSolution_t")
     add(node, "GridLocation", "GridLocation_t", location)
     for field, values in fields.items():
-        add(node, field, "DataArray_t", values)
+        add(node, field, "DataArray_t", values, compression)
 
 
-def _coordinates(zone: h5py.Group, points: NDArray[np.float64], shape: tuple[int, ...]) -> None:
+def _transposed(values: NDArray[Any], dtype: type[np.generic]) -> Block:
+    """Blocks of ``values`` in HDF5 order, which lists the grid axes last to first."""
+
+    def block(start: int, stop: int) -> NDArray[Any]:
+        return np.ascontiguousarray(values[..., start:stop].T, dtype)
+
+    return block
+
+
+def _structured_coordinates(zone: h5py.Group, mesh: VoxelMesh, compression: str) -> None:
+    """Global node coordinates, computed from the per-axis nodes a block at a time."""
+    node = add(zone, "GridCoordinates", "GridCoordinates_t")
+    frame, dim = mesh.frame, mesh.dimension
+    shape = tuple(n + 1 for n in mesh.grid.shape)[::-1]
+    for c, name in enumerate("XYZ"):
+        terms = [frame.axes[a][c] * mesh.grid.nodes[a] for a in range(dim)]
+
+        def block(
+            start: int, stop: int, c: int = c, terms: list[NDArray[np.float64]] = terms
+        ) -> NDArray[np.float64]:
+            total = frame.origin[c] + terms[-1][start:stop]
+            for term in terms[-2::-1]:
+                total = total[..., None] + term
+            return np.asarray(total, dtype=np.float64)
+
+        add_array(node, f"Coordinate{name}", "DataArray_t", shape, np.float64, block, compression)
+
+
+def _point_coordinates(zone: h5py.Group, points: NDArray[np.float64], compression: str) -> None:
     node = add(zone, "GridCoordinates", "GridCoordinates_t")
     for i, axis in enumerate("XYZ"):
-        add(node, f"Coordinate{axis}", "DataArray_t", points[:, i].reshape(shape).T)
+        add(node, f"Coordinate{axis}", "DataArray_t", points[:, i], compression)
 
 
 def _grid_data(zone: h5py.Group, mesh: VoxelMesh, ghost_layers: int) -> None:
@@ -108,7 +143,7 @@ def _structured_sets(
 ) -> None:
     if not sets:
         return
-    faces = boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     boundary = add(zone, "ZoneBC", "ZoneBC_t")
     for item in sets:
         if item.kind == "node":
@@ -138,7 +173,7 @@ def _unstructured_sets(
 ) -> None:
     if not sets:
         return
-    faces = boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     boundary = add(zone, "ZoneBC", "ZoneBC_t")
     face_location = "FaceCenter" if mesh.dimension == 3 else "EdgeCenter"
     for item in sets:
@@ -159,25 +194,42 @@ def _unstructured_sets(
 
 
 def _structured_zone(
-    base: h5py.Group, mesh: VoxelMesh, ghost_layers: int, sets: Sequence[NamedSet]
+    base: h5py.Group,
+    mesh: VoxelMesh,
+    ghost_layers: int,
+    sets: Sequence[NamedSet],
+    compression: str,
 ) -> None:
     dim = mesh.dimension
     shape = tuple(n + 1 for n in mesh.grid.shape)
     size = np.array([shape, mesh.grid.shape, [0] * dim], np.int32)
     zone = add(base, "voxels", "Zone_t", size)
     add(zone, "ZoneType", "ZoneType_t", "Structured")
-    ijk = np.indices(shape).reshape(dim, -1).T
-    _coordinates(zone, mesh.node_points(ijk), shape)
-    # HDF5 shapes are the CGNS (i, j, k) dimensions reversed, hence the transposes.
-    _solution(zone, "CellData", "CellCenter", {k: v.T for k, v in _cell_fields(mesh).items()})
-    node_mask = mesh.node_mask().astype(np.int32)
-    _solution(zone, "NodeData", "Vertex", {"NodeMask": node_mask.T})
+    _structured_coordinates(zone, mesh, compression)
+
+    def field(node: h5py.Group, name: str, values: NDArray[Any], dtype: type[np.generic]) -> None:
+        cgns_shape = values.shape[::-1]
+        block = _transposed(values, dtype)
+        add_array(node, name, "DataArray_t", cgns_shape, dtype, block, compression)
+
+    cells = add(zone, "CellData", "FlowSolution_t")
+    add(cells, "GridLocation", "GridLocation_t", "CellCenter")
+    field(cells, "CellMask", mesh.cell_mask, np.int32)
+    field(cells, "VolumeFraction", mesh.fraction, np.float64)
+    field(cells, "PinchFilled", mesh.pinch_filled, np.int32)
+    nodes = add(zone, "NodeData", "FlowSolution_t")
+    add(nodes, "GridLocation", "GridLocation_t", "Vertex")
+    field(nodes, "NodeMask", mesh.node_mask(), np.int32)
     _grid_data(zone, mesh, ghost_layers)
     _structured_sets(zone, mesh, sets, ghost_layers)
 
 
 def _unstructured_zone(
-    base: h5py.Group, mesh: VoxelMesh, ghost_layers: int, sets: Sequence[NamedSet]
+    base: h5py.Group,
+    mesh: VoxelMesh,
+    ghost_layers: int,
+    sets: Sequence[NamedSet],
+    compression: str,
 ) -> None:
     dim = mesh.dimension
     points, connectivity, cells = mesh.unstructured()
@@ -187,24 +239,26 @@ def _unstructured_zone(
     size = np.array([[n_nodes], [n_cells], [0]], np.int32)
     zone = add(base, "elements", "Zone_t", size)
     add(zone, "ZoneType", "ZoneType_t", "Unstructured")
-    _coordinates(zone, points, (n_nodes,))
+    _point_coordinates(zone, points, compression)
 
     used = mesh.node_mask()
     ids = np.full(used.shape, 0, np.int64)
     ids[used] = np.arange(1, n_nodes + 1)
-    faces = boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     face_nodes = ids[tuple(np.moveaxis(faces.node_indices(), -1, 0))]
 
     def elements(name: str, kind: int, first: int, table: NDArray[np.int64]) -> None:
         node = add(zone, name, "Elements_t", np.array([kind, 0], np.int32))
         span = np.array([first, first + len(table) - 1], np.int32)
         add(node, "ElementRange", "IndexRange_t", span)
-        add(node, "ElementConnectivity", "DataArray_t", table.ravel().astype(np.int32))
+        connectivity_data = table.ravel().astype(np.int32)
+        add(node, "ElementConnectivity", "DataArray_t", connectivity_data, compression)
 
     elements("Elements", _HEXA_8 if dim == 3 else _QUAD_4, 1, connectivity + 1)
     elements("Boundary", _QUAD_4 if dim == 3 else _BAR_2, n_cells + 1, face_nodes)
     index = tuple(cells.T)
-    _solution(zone, "CellData", "CellCenter", {k: v[index] for k, v in _cell_fields(mesh).items()})
+    fields = {k: v[index] for k, v in _cell_fields(mesh).items()}
+    _solution(zone, "CellData", "CellCenter", fields, compression)
     _grid_data(zone, mesh, ghost_layers)
     _unstructured_sets(zone, mesh, sets, ghost_layers, ids)
 
@@ -215,6 +269,7 @@ def write_cgns(
     layout: str = "structured",
     ghost_layers: int = 0,
     sets: Sequence[NamedSet] = (),
+    compression: str = "none",
 ) -> None:
     """Write a voxel mesh to a CGNS/HDF5 file.
 
@@ -228,14 +283,19 @@ def write_cgns(
         ghost_layers: Layers of void cells added around the box.
         sets: Named sets of this mesh, written as families, ``ZoneBC`` entries and, for
             edge sets, ``ZoneSubRegion`` nodes.
+        compression: ``"none"`` stores arrays as they are. ``"gzip"`` stores large ones in
+            compressed chunks: the file is many times smaller and every HDF5 build with zlib reads
+            it, but VTK and ParaView open chunked files many times more slowly.
 
     Raises:
-        ValueError: For an unknown layout or a negative layer count.
+        ValueError: For an unknown layout or compression, or a negative layer count.
     """
     if layout not in ("structured", "unstructured", "both"):
         raise ValueError(f"unknown layout {layout!r}")
     if ghost_layers < 0:
         raise ValueError("ghost_layers must be >= 0")
+    if compression not in COMPRESSIONS:
+        raise ValueError(f"unknown compression {compression!r}")
     mesh = _pad(mesh, ghost_layers)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -254,6 +314,6 @@ def write_cgns(
         for item in sets:
             add(base, item.name, "Family_t")
         if layout in ("structured", "both"):
-            _structured_zone(base, mesh, ghost_layers, sets)
+            _structured_zone(base, mesh, ghost_layers, sets, compression)
         if layout in ("unstructured", "both"):
-            _unstructured_zone(base, mesh, ghost_layers, sets)
+            _unstructured_zone(base, mesh, ghost_layers, sets, compression)

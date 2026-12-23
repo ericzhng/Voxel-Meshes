@@ -8,6 +8,8 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import math
+from collections.abc import Callable
 from typing import Any
 
 import h5py
@@ -37,8 +39,67 @@ def mark(group: h5py.Group, name: str, label: str, kind: str) -> None:
     group.attrs.create("flags", np.array([1], dtype=np.int32))
 
 
+# Arrays smaller than this are stored as they are; filters would not pay off.
+_COMPRESS_FROM = 4096
+# Rows written at a time, and the largest chunk, per number of dimensions. A chunk stays below
+# the 1 MiB chunk cache of HDF5; larger ones make readers decompress them again and again.
+_BLOCKS = {1: 131072, 2: 64, 3: 16}
+_CHUNKS = {1: (16384,), 2: (64, 256), 3: (4, 64, 64)}
+
+Block = Callable[[int, int], NDArray[Any]]
+
+
+def _layout(shape: tuple[int, ...], compression: str) -> dict[str, Any]:
+    """Dataset options: contiguous, or chunked with a byte shuffle and fast gzip."""
+    if compression == "none" or math.prod(shape) < _COMPRESS_FROM:
+        return {}
+    limits = _CHUNKS[len(shape)]
+    chunks = tuple(min(n, limit) for n, limit in zip(shape, limits, strict=True))
+    return {"compression": "gzip", "compression_opts": 1, "shuffle": True, "chunks": chunks}
+
+
+def add_array(
+    parent: h5py.Group,
+    name: str,
+    label: str,
+    shape: tuple[int, ...],
+    dtype: type[np.generic],
+    block: Block,
+    compression: str = "none",
+) -> h5py.Group:
+    """Create a data node and fill it a block of rows at a time.
+
+    Only one block is held in memory, so a large field needs no second copy of the mesh.
+
+    Args:
+        parent: Parent node.
+        name: Node name, at most 32 bytes.
+        label: SIDS label such as ``DataArray_t``.
+        shape: CGNS dimensions reversed (C order), one to three of them.
+        dtype: Element type.
+        block: ``block(start, stop)`` returns the rows ``start:stop`` of the first axis.
+        compression: ``"gzip"`` or ``"none"``.
+
+    Returns:
+        The new group.
+    """
+    group = parent.create_group(name, track_order=True)
+    mark(group, name, label, _TYPES[np.dtype(dtype).name])
+    options = _layout(shape, compression)
+    data = group.create_dataset(" data", shape=shape, dtype=dtype, **options)
+    step = _BLOCKS[len(shape)]
+    for start in range(0, shape[0], step):
+        stop = min(start + step, shape[0])
+        data[start:stop] = block(start, stop)
+    return group
+
+
 def add(
-    parent: h5py.Group, name: str, label: str, data: NDArray[Any] | str | None = None
+    parent: h5py.Group,
+    name: str,
+    label: str,
+    data: NDArray[Any] | str | None = None,
+    compression: str = "none",
 ) -> h5py.Group:
     """Create a child node.
 
@@ -47,6 +108,7 @@ def add(
         name: Node name, at most 32 bytes.
         label: SIDS label such as ``Zone_t``.
         data: String, or array whose shape is the CGNS dimensions reversed (C order).
+        compression: ``"gzip"`` or ``"none"``, for large arrays.
 
     Returns:
         The new group.
@@ -58,7 +120,9 @@ def add(
         mark(group, name, label, "MT")
         return group
     mark(group, name, label, _TYPES[data.dtype.name])
-    group.create_dataset(" data", data=np.ascontiguousarray(data))
+    array = np.ascontiguousarray(data)
+    options = _layout(array.shape, compression) if 1 <= array.ndim <= 3 else {}
+    group.create_dataset(" data", data=array, **options)
     return group
 
 

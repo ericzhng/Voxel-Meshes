@@ -699,6 +699,7 @@ def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
         _options(("Structured", "structured"), ("Unstructured", "unstructured"), ("Both", "both")),
     )
     _field("ghost_layers", "Ghost layers", type="number")
+    _check("compress", "Compress (smaller file, slower to open in ParaView)")
     _heading("Download")
     _button("Mesh", DOWNLOAD_CGNS, disabled=("!stats.length",))
     _button("Project settings", DOWNLOAD_PROJECT, disabled=("!stats.length",))
