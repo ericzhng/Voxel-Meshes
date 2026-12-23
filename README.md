@@ -142,6 +142,9 @@ Set rules take global coordinates; directions may also be `"+e1"`, `"-e3"` and s
 face set form the `unassigned` patch.
 
 In the CGNS file, open the structured zone in ParaView and apply Threshold on `CellMask >= 1`.
+For the named sets, also tick the bases `FaceSets`, `EdgeSets` and `NodeSets`: ParaView and VTK
+do not read the boundary conditions of the structured zone, so each set is written there again,
+as a block named after it. Nodes are segments of zero length; show them as points.
 
 ## Development
 

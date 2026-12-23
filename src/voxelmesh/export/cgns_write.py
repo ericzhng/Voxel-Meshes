@@ -281,6 +281,81 @@ def _unstructured_zone(
     _unstructured_sets(zone, mesh, sets, ghost_layers, ids)
 
 
+def _base(root: h5py.Group, name: str, cell_dim: int) -> h5py.Group:
+    """A base of physical dimension 3 in SI units."""
+    base = add(root, name, "CGNSBase_t", np.array([cell_dim, 3], np.int32))
+    add(base, "DataClass", "DataClass_t", "Dimensional")
+    units = [b"Kilogram", b"Meter", b"Second", b"Kelvin", b"Degree"]
+    table = np.frombuffer(b"".join(u.ljust(32) for u in units), np.int8).reshape(5, 32)
+    add(base, "DimensionalUnits", "DimensionalUnits_t", table)
+    return base
+
+
+def _set_zone(
+    base: h5py.Group,
+    mesh: VoxelMesh,
+    name: str,
+    corners: NDArray[np.int64],
+    compression: str,
+) -> None:
+    """One set as an unstructured zone of its own, with its own nodes.
+
+    Args:
+        base: Base of cell dimension 2 for quadrilaterals, 1 for segments.
+        mesh: Mesh the node indices belong to.
+        name: Zone name.
+        corners: Grid node indices of each element, ``(m, 2 | 4, dimension)``.
+        compression: ``"gzip"`` or ``"none"``.
+    """
+    shape = tuple(n + 1 for n in mesh.grid.shape)
+    linear = np.ravel_multi_index(tuple(np.moveaxis(corners, -1, 0)), shape)
+    used, inverse = np.unique(linear, return_inverse=True)
+    table = inverse.reshape(linear.shape) + 1
+    size = np.array([[len(used)], [len(table)], [0]], np.int32)
+    zone = add(base, name, "Zone_t", size)
+    add(zone, "ZoneType", "ZoneType_t", "Unstructured")
+    points = mesh.node_points(np.stack(np.unravel_index(used, shape), axis=1))
+    _point_coordinates(zone, points, compression)
+    kind = _QUAD_4 if table.shape[1] == 4 else _BAR_2
+    node = add(zone, "Elements", "Elements_t", np.array([kind, 0], np.int32))
+    add(node, "ElementRange", "IndexRange_t", np.array([1, len(table)], np.int32))
+    add(node, "ElementConnectivity", "DataArray_t", table.ravel().astype(np.int32), compression)
+
+
+def _set_bases(
+    root: h5py.Group,
+    mesh: VoxelMesh,
+    sets: Sequence[NamedSet],
+    layers: int,
+    compression: str,
+) -> None:
+    """Copies of the named sets for viewers, beside the structured zone.
+
+    VTK and ParaView skip the ``PointList`` boundary conditions of a structured zone. Each set is
+    therefore written again as a small zone named after it, in the base ``FaceSets``,
+    ``EdgeSets`` or ``NodeSets``. A node is a segment of zero length, because a zone of points
+    alone is either not valid CGNS or not read by VTK. Solvers read ``Base``, which comes first.
+    """
+    faces = mesh.boundary_faces
+    bases: dict[str, h5py.Group] = {}
+    for item in sets:
+        if not len(item.ids):
+            continue
+        if item.kind == "face":
+            name, cell_dim = "FaceSets", mesh.dimension - 1
+            corners = faces.node_indices()[item.ids]
+        elif item.kind == "edge":
+            name, cell_dim = "EdgeSets", 1
+            corners = _edge_nodes(faces, mesh.grid.shape, item.ids).reshape(-1, 2, 3)
+        else:
+            name, cell_dim = "NodeSets", 1
+            ijk = _node_ijk(item.ids, mesh.grid.shape, layers)
+            corners = np.repeat(ijk[:, None, :], 2, axis=1)
+        if name not in bases:
+            bases[name] = _base(root, name, cell_dim)
+        _set_zone(bases[name], mesh, item.name, corners, compression)
+
+
 def write_cgns(
     path: Path | str,
     mesh: VoxelMesh,
@@ -293,6 +368,8 @@ def write_cgns(
 
     The structured layout is one zone over the full grid box with masks; the unstructured layout
     lists the kept cells and boundary faces as elements. Coordinates are global, in metres.
+    With the structured layout alone, each named set is also written as a zone of its own in the
+    base ``FaceSets``, ``EdgeSets`` or ``NodeSets``, which viewers can show.
     A mesh with materials also gets the cell field ``MaterialID`` (0 in void cells) and the
     names in ``Materials``.
 
@@ -326,14 +403,12 @@ def write_cgns(
         file.create_dataset(" hdf5version", data=np.frombuffer(version, np.int8))
         add(file, "CGNSLibraryVersion", "CGNSLibraryVersion_t", np.array([4.2], np.float32))
         dim = mesh.dimension
-        base = add(file, "Base", "CGNSBase_t", np.array([dim, 3], np.int32))
-        add(base, "DataClass", "DataClass_t", "Dimensional")
-        units = [b"Kilogram", b"Meter", b"Second", b"Kelvin", b"Degree"]
-        table = np.frombuffer(b"".join(u.ljust(32) for u in units), np.int8).reshape(5, 32)
-        add(base, "DimensionalUnits", "DimensionalUnits_t", table)
+        base = _base(file, "Base", dim)
         for item in sets:
             add(base, item.name, "Family_t")
         if layout in ("structured", "both"):
             _structured_zone(base, mesh, ghost_layers, sets, compression)
         if layout in ("unstructured", "both"):
             _unstructured_zone(base, mesh, ghost_layers, sets, compression)
+        if layout == "structured":
+            _set_bases(cast(h5py.Group, file["/"]), mesh, sets, ghost_layers, compression)

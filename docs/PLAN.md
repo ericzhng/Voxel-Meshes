@@ -348,6 +348,7 @@ Base (CellDim = 3|2, PhysDim = 3)
                          KFaceCenter (one BC per direction when a patch spans several), FamilyName
       BC "<node set>":   PointList of (i, j, k), GridLocation = Vertex, FamilyName
     ZoneSubRegion_t "<edge set>": edge index lists (3D line sets)
+Base "FaceSets" (CellDim = 2|1), "EdgeSets", "NodeSets" (CellDim = 1): for viewers, §10
 ```
 
 - **Ghost layers:** the solver adds its own single ghost layer for boundary cells (enough for the
@@ -600,6 +601,7 @@ Where the code differs from the text above:
 | §3.5 | A cell is kept when `phi >= threshold - 1e-6` | Round-off must not drop an exactly half-inside cell |
 | §3.6 | Set names are limited to 26 bytes | CGNS names hold 32 and split patches add a suffix |
 | §3.7 | Edge sets are `ZoneSubRegion_t` node pairs (`GridLocation = Vertex`) | A structured zone has no edge indices |
+| §3.7 | The structured layout repeats each named set as a small unstructured zone in the base `FaceSets`, `EdgeSets` or `NodeSets`; a node is a segment of zero length | VTK and ParaView skip `PointList` boundary conditions of a structured zone, and `PointList` is what the solver reads |
 | §3.1 | Leaky 3D surfaces raise by default; `voxelize.leaky: winding` opts into the fallback | Never mesh a damaged model silently |
 | §5 | Segment and refinement editors are add/remove forms; set rules take a YAML value | Smaller UI, full selector coverage |
 

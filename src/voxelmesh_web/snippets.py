@@ -26,11 +26,15 @@ fraction = mesh.cell_data["VolumeFraction"]
 """
 
 _CGNS_PARAVIEW = """\
-1. File > Open, choose mesh.cgns, then press Apply.
+1. File > Open, choose mesh.cgns. For the named sets, also tick FaceSets (and NodeSets
+   or EdgeSets) under Bases. Press Apply: each set is a block of its own.
 2. Filters > Common > Threshold.
 3. Scalars: CellMask. Lower threshold 1, upper threshold 1. Press Apply.
 4. Colour by VolumeFraction, or by MaterialID with several materials.
+5. To mark a set on the mesh, show the file again and tick only that set in the
+   MultiBlock Inspector.
 The unstructured layout holds only the mesh, so steps 2 and 3 are not needed.
+Its sets are the patches of the elements zone.
 """
 
 _H5_PYTHON = """\

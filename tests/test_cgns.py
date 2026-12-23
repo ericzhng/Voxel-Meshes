@@ -137,6 +137,48 @@ def test_vtk_reader_loads_the_file(tmp_path: Path, layout: str) -> None:
     assert kept.volume == pytest.approx(mesh.volume(), rel=1e-6)
 
 
+@pytest.mark.web
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_vtk_reader_lists_the_sets(tmp_path: Path, dimension: int) -> None:
+    """VTK skips the index lists of a structured zone, so each set also has a zone of its own."""
+    pyvista = pytest.importorskip("pyvista")
+    sets: list[dict[str, Any]] = [
+        {"name": "right", "select": {"normal": "+e1"}},
+        {"name": "pin", "kind": "node", "select": {"side": "e2_min"}},
+    ]
+    if dimension == 3:
+        sets.append({"name": "rim", "kind": "edge", "select": {"side": "e1_min"}})
+    data: dict[str, Any] = {"sets": sets, "output": {"ghost_layers": 1}}
+    if dimension == 2:
+        implicit = {"f": "x**2 + 4*y**2 - 0.01", "window": [-0.2, 0.2, -0.1, 0.1]}
+        data["input"] = {"dimension": 2, "implicit": implicit}
+    result = api.run(_job(tmp_path, **data))
+    out = tmp_path / "sets.cgns"
+    api.export(result, str(out))
+
+    reader = pyvista.CGNSReader(str(out))
+    reader.enable_all_bases()
+    blocks = reader.read()
+    faces = result.mesh.boundary_faces
+    ids = {item.name: item.ids for item in result.sets}
+    assert set(blocks["FaceSets"].keys()) == {"right", "unassigned"}
+    for name in ("right", "unassigned"):
+        patch = blocks["FaceSets"][name]
+        assert patch.n_cells == len(ids[name])
+        sized = patch.compute_cell_sizes()
+        measure = sized["Length" if dimension == 2 else "Area"]
+        assert measure.sum() == pytest.approx(faces.areas(result.mesh.grid)[ids[name]].sum())
+    right = blocks["FaceSets"]["right"].cell_centers().points
+    centres = faces.centroids(result.mesh.grid)[ids["right"]]
+    expected = result.mesh.frame.to_global(centres)
+    np.testing.assert_allclose(right, expected, atol=1e-6)
+    pin = blocks["NodeSets"]["pin"]
+    assert (pin.n_cells, pin.n_points) == (len(ids["pin"]), len(ids["pin"]))
+    if dimension == 3:
+        assert blocks["EdgeSets"]["rim"].n_cells == len(ids["rim"])
+    assert list(read_cgns(out).zones) == ["voxels"]
+
+
 def _cgnscheck() -> str | None:
     extra = os.pathsep.join(str(Path(sys.prefix) / d) for d in ("Library/bin", "bin"))
     return shutil.which("cgnscheck", path=extra + os.pathsep + os.environ.get("PATH", ""))
@@ -156,15 +198,16 @@ def test_cgnscheck_is_clean(tmp_path: Path) -> None:
 
 @pytest.mark.cgns
 @pytest.mark.skipif(_cgnscheck() is None, reason="cgnscheck (conda-forge cgns) is not installed")
+@pytest.mark.parametrize("layout", ["structured", "both"])
 @pytest.mark.parametrize("dimension", [2, 3])
-def test_cgnscheck_accepts_named_sets(tmp_path: Path, dimension: int) -> None:
+def test_cgnscheck_accepts_named_sets(tmp_path: Path, dimension: int, layout: str) -> None:
     data: dict[str, Any] = {
         "sets": [
             {"name": "right", "select": {"normal": "+e1"}},
             {"name": "rim", "kind": "edge", "select": {"side": "e1_min"}},
             {"name": "pin", "kind": "node", "select": {"side": "e2_min"}},
         ],
-        "output": {"layout": "both", "ghost_layers": 1},
+        "output": {"layout": layout, "ghost_layers": 1},
     }
     if dimension == 2:
         implicit = {"f": "x**2 + 4*y**2 - 0.01", "window": [-0.2, 0.2, -0.1, 0.1]}
