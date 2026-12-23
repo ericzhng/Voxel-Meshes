@@ -9,6 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -103,6 +104,22 @@ def _segment(
     raise ValueError(f"unknown segment type {spec.type!r}")
 
 
+def _geometric(
+    length: float, start: float, end: float, growth: float, largest: float
+) -> NDArray[np.float64]:
+    """Nodes whose cells grow by about ``growth`` from each end size up to ``largest`` (m)."""
+    slope = math.log(growth)
+    # A cell is as large as the size field at its middle, so aim low at the two ends.
+    first, last = start / (1 + 0.5 * slope), end / (1 + 0.5 * slope)
+
+    def size(s: NDArray[np.float64]) -> NDArray[np.float64]:
+        x = s * length
+        grown = np.minimum(first + slope * x, last + slope * (length - x))
+        return np.asarray(np.minimum(grown, largest), dtype=np.float64)
+
+    return spacing.equidistribute(length, size)
+
+
 def _blend(
     pieces: list[NDArray[np.float64]],
     specs: Sequence[SegmentSpec | None],
@@ -126,10 +143,12 @@ def _blend(
             ends = [float(d[0]), float(d[-1])]
             ends[side] = growth * min(a, b)
             length = float(pieces[j][-1])
+            # A segment given coarser cells than the global size keeps them away from the jump.
+            largest = max(h, float(d.max()))
             try:
-                new = spacing.end_spacing(length, ends[0], ends[1], growth, h)
-            except ValueError:
-                new = spacing.uniform(length, h=min(ends))
+                new = spacing.end_spacing(length, ends[0], ends[1], growth, largest)
+            except ValueError:  # no tanh stretching fits: grow geometrically instead
+                new = _geometric(length, ends[0], ends[1], growth, largest)
             if len(new) != len(pieces[j]) or not np.allclose(new, pieces[j], rtol=1e-9, atol=0):
                 pieces[j] = new
                 changed = True

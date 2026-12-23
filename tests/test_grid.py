@@ -9,7 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 import numpy as np
 import pytest
 
-from voxelmesh.config import GridSpec, job_from_dict, job_to_dict
+from voxelmesh.config import AxisSpec, GridSpec, SegmentSpec, job_from_dict, job_to_dict
 from voxelmesh.expr import compile_expression
 from voxelmesh.frame import Frame
 from voxelmesh.grid import build_grid, spacing
@@ -112,6 +112,18 @@ def test_blending_limits_jumps() -> None:
     ratio = d[1:] / d[:-1]
     assert max(ratio.max(), 1 / ratio.min()) <= 1.2 + 1e-6
     assert d.max() <= 0.1 * (1 + 1e-9)
+
+
+def test_blending_keeps_coarse_segment_away_from_jump() -> None:
+    spec = GridSpec(
+        h=0.002,
+        breakpoints={"e1": [0.05]},
+        axes={"e1": AxisSpec(segments=[SegmentSpec(h=0.01)])},
+    )
+    d = build_grid([0, 0], [0.1, 0.01], spec).sizes(0)
+    ratio = d[1:] / d[:-1]
+    assert max(ratio.max(), 1 / ratio.min()) <= 1.2 + 1e-6
+    assert d[0] > 0.008  # the far end stays coarse
 
 
 def test_refinement_zone() -> None:
