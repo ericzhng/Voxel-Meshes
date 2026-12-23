@@ -1,0 +1,4 @@
+# HTTPS in front of ShinyProxy; Caddy gets the certificate and passes websockets through.
+{$DOMAIN} {
+	reverse_proxy shinyproxy:8080
+}

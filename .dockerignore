@@ -1,0 +1,8 @@
+# Only what deploy/Dockerfile copies.
+*
+!pyproject.toml
+!README.md
+!src
+!deploy/warm_up.py
+**/__pycache__
+**/*.egg-info

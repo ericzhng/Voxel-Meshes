@@ -1,0 +1,34 @@
+# ShinyProxy and Caddy. Run from deploy/:  docker compose up -d
+services:
+  shinyproxy:
+    image: openanalytics/shinyproxy:3.2.6
+    restart: unless-stopped
+    env_file: .env
+    group_add:
+      - "${DOCKER_GID}" # to use the Docker socket
+    volumes:
+      - ./application.yml:/opt/shinyproxy/application.yml:ro
+      # Whoever controls this socket controls the server; only ShinyProxy gets it.
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [voxelmesh-net]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [shinyproxy]
+    networks: [voxelmesh-net]
+
+networks:
+  voxelmesh-net:
+    name: voxelmesh-net
+
+volumes:
+  caddy-data:

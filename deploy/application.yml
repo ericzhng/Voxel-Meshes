@@ -1,0 +1,50 @@
+# ShinyProxy settings: who may sign in, and what each person's container gets.
+# Values written ${NAME} come from deploy/.env. See docs/HOSTING.md.
+proxy:
+  title: Voxel Meshes
+  port: 8080
+
+  # Sign-in through an OpenID provider; these are Google's addresses.
+  authentication: openid
+  openid:
+    auth-url: https://accounts.google.com/o/oauth2/v2/auth
+    token-url: https://oauth2.googleapis.com/token
+    jwks-url: https://www.googleapis.com/oauth2/v3/certs
+    client-id: ${OIDC_CLIENT_ID}
+    client-secret: ${OIDC_CLIENT_SECRET}
+    username-attribute: email
+    scopes: [email]
+
+  # For a first trial without a provider, use these lines instead of the two blocks above.
+  # ShinyProxy keeps such passwords as plain text, so do not invite anyone this way.
+  # authentication: simple
+  # users:
+  #   - name: trial
+  #     password: change-me
+
+  heartbeat-rate: 10000
+  heartbeat-timeout: 120000 # stop a container two minutes after its tab is closed
+  default-proxy-max-lifetime: 720 # minutes
+  max-total-instances: 4 # people at once; size the server for it
+
+  container-backend: docker
+  docker:
+    internal-networking: true
+
+  specs:
+    - id: voxelmesh
+      display-name: Voxel Meshes
+      container-image: voxelmesh:latest
+      container-network: voxelmesh-net
+      port: 8080
+      max-instances: 1
+      container-memory-limit: 8g
+      container-cpu-limit: 8
+      # Each person's projects, in a folder of their own that must exist (docs/HOSTING.md).
+      container-volumes: ["/srv/voxelmesh/users/#{proxy.userId}:/data/projects"]
+      # The people invited. Without this line every account of the provider could sign in.
+      access-users:
+        - someone@example.com
+
+server:
+  forward-headers-strategy: native # behind Caddy's HTTPS
