@@ -16,6 +16,7 @@ from trame.widgets import vuetify3 as v3
 
 ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf"
 DOWNLOAD_CGNS = "utils.download('mesh.cgns', trigger('download_cgns'), 'application/octet-stream')"
+DOWNLOAD_H5 = "utils.download('mesh.h5', trigger('download_h5'), 'application/octet-stream')"
 DOWNLOAD_PROJECT = "utils.download('project.yaml', trigger('download_project'), 'text/yaml')"
 # The browser reports its camera, so that a project reopens with the same view.
 CAMERA = "(trame.refs.view ? trame.refs.view.getCamera() : null)"
@@ -129,6 +130,7 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
                 )
             with v3.VList(density="compact"):
                 v3.VListItem(title="Mesh (CGNS)", click=DOWNLOAD_CGNS)
+                v3.VListItem(title="Mesh, compact (HDF5)", click=DOWNLOAD_H5)
                 v3.VListItem(title="Project settings (YAML)", click=DOWNLOAD_PROJECT)
                 v3.VListItem(title="Save mesh on this computer...", click="node = 'save'")
 
@@ -669,6 +671,11 @@ def build_view_tools(actions: dict[str, Callable[..., Any]]) -> None:
         v3.VIcon("mdi-cube-outline", size=64, classes="mb-3")
         html.Div("Open a model to start", classes="text-h6")
         html.Div("STEP, IGES, BREP, STL, OBJ or 3MF", classes="text-body-2")
+    with html.Div(
+        v_if="mesh_view && mesh_note",
+        style="position:absolute;left:12px;bottom:12px;z-index:2;pointer-events:none",
+    ):
+        v3.VChip("{{ mesh_note }}", size="small", variant="flat", color="surface")
     _build_legend()
 
 

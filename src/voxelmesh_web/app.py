@@ -495,6 +495,15 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
                 state.error = str(exc)
             return None
 
+    @server.trigger("download_h5")
+    def download_h5() -> Any:
+        try:
+            return server.protocol.addAttachment(session.compact_bytes())
+        except (OSError, ValueError) as exc:
+            with state:
+                state.error = str(exc)
+            return None
+
     @server.trigger("download_project")
     def download_project() -> Any:
         try:

@@ -19,12 +19,14 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from voxelmesh import api
 from voxelmesh_web import picking
+from voxelmesh_web.merge import merge_faces
 
 # ParaView defaults: a light solid colour with dark blue edges.
 _SURFACE_COLOR = "#e6e6e6"
 _EDGE_COLOR = "#000080"
 _PLANE_COLOR = "#f59e0b"  # cutting plane
 _VOLUME_OPACITY = 0.35
+MERGE_ABOVE = 1_000_000  # faces; a browser gets slow beyond this
 _FEATURE_ANGLE = 30.0  # degrees, ParaView's default
 _OUTLINE_INSET = 0.004  # of a 2D model's size, between the outlines of touching faces
 # ParaView's representation menu, in its order (alphabetical by label).
@@ -215,11 +217,72 @@ def outline_lines(geometry: api.TriSurface) -> pv.PolyData:
     return lines
 
 
+def _cell_arrays(
+    mesh: api.VoxelMesh, cells: NDArray[np.int64], thin: NDArray[np.bool_]
+) -> dict[str, NDArray[Any]]:
+    """What the view colours and outlines, for the mesh cell behind each face."""
+    index = tuple(cells.T)
+    out: dict[str, NDArray[Any]] = {
+        "fraction": mesh.fraction[index],
+        "pinch": mesh.pinch_filled[index].astype(np.uint8),
+        "thin": thin[index].astype(np.uint8),
+    }
+    if mesh.material is not None:
+        out["material"] = mesh.material[index]
+    return out
+
+
+def _merged_surface(mesh: api.VoxelMesh, shown: NDArray[np.bool_]) -> pv.PolyData:
+    """The outer faces joined into flat rectangles, each with the mean fraction of its cells."""
+    thin = api.thin_cells(mesh.cell_mask)
+    if mesh.dimension == 3:
+        faces = api.boundary_faces(shown)
+        cells, axis, outward = faces.cell, faces.axis, faces.outward
+        row = np.arange(len(faces))
+        u_axis, v_axis = (axis + 1) % 3, (axis + 2) % 3
+        u, v = faces.index[row, u_axis], faces.index[row, v_axis]
+        planes = [axis, outward, faces.index[row, axis]]
+    else:
+        cells = np.argwhere(shown)
+        u, v = cells[:, 0], cells[:, 1]
+        planes = []
+    arrays = _cell_arrays(mesh, cells, thin)
+    flags = [arrays["pinch"], arrays["thin"], arrays.get("material", arrays["pinch"])]
+    groups = np.stack([np.asarray(c, np.int64) for c in (*planes, *flags)], axis=1)
+    found = merge_faces(groups, u, v)
+    first = found.first
+    # Corners counter-clockwise about +axis; a face looking the other way runs them backwards.
+    corner_u, corner_v = found.u[:, [0, 1, 1, 0]], found.v[:, [0, 0, 1, 1]]
+    nodes = np.empty((len(first), 4, mesh.dimension), np.int64)
+    if mesh.dimension == 3:
+        back = outward[first] < 0
+        corner_u[back], corner_v[back] = corner_u[back][:, ::-1], corner_v[back][:, ::-1]
+        r = np.arange(len(first))
+        nodes[r, :, axis[first]] = faces.index[first, axis[first]][:, None]
+        nodes[r, :, u_axis[first]] = corner_u
+        nodes[r, :, v_axis[first]] = corner_v
+    else:
+        nodes[:, :, 0], nodes[:, :, 1] = corner_u, corner_v
+    size = tuple(n + 1 for n in mesh.grid.shape)
+    flat = np.ravel_multi_index(tuple(nodes.reshape(-1, mesh.dimension).T), size)
+    used, quads = np.unique(flat, return_inverse=True)
+    points = mesh.node_points(np.stack(np.unravel_index(used, size), axis=1))
+    data = pv.PolyData.from_regular_faces(points, quads.reshape(-1, 4))
+    for name, values in arrays.items():
+        data.cell_data[name] = values[first]
+    total = np.bincount(found.owner, weights=arrays["fraction"])
+    data.cell_data["fraction"] = (total / np.bincount(found.owner)).astype(np.float32)
+    data.field_data["merged"] = np.array([1])
+    return data
+
+
 def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) -> pv.PolyData:
     """Visible quads of the kept cells with ``fraction`` and ``pinch`` cell arrays.
 
     Only the outer faces are drawn in 3D, so the data sent to the browser grows with the surface
-    of the mesh and not with its volume.
+    of the mesh and not with its volume. If the whole mesh has more than :data:`MERGE_ABOVE`
+    faces, neighbouring flat ones are joined into rectangles and the data is marked with a
+    ``merged`` field, also when only a part is shown.
 
     Args:
         mesh: The mesh.
@@ -229,6 +292,10 @@ def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) ->
         Quads in global coordinates.
     """
     shown = mesh.cell_mask if mask is None else mask
+    # By the whole mesh, so that a clip plane does not bring the cell edges back.
+    drawn = len(mesh.boundary_faces) if mesh.dimension == 3 else mesh.n_cells
+    if drawn > MERGE_ABOVE:
+        return _merged_surface(mesh, shown)
     if mesh.dimension == 3:
         faces = api.boundary_faces(shown)
         cells = faces.cell
@@ -241,12 +308,8 @@ def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) ->
     else:
         points, quads, cells = mesh.unstructured()
     data = pv.PolyData.from_regular_faces(points, quads)
-    index = tuple(cells.T)
-    data.cell_data["fraction"] = mesh.fraction[index]
-    data.cell_data["pinch"] = mesh.pinch_filled[index].astype(np.uint8)
-    data.cell_data["thin"] = api.thin_cells(mesh.cell_mask)[index].astype(np.uint8)
-    if mesh.material is not None:
-        data.cell_data["material"] = mesh.material[index]
+    for name, values in _cell_arrays(mesh, cells, api.thin_cells(mesh.cell_mask)).items():
+        data.cell_data[name] = values
     return data
 
 
@@ -398,6 +461,7 @@ class Scene:
         self.plotter: Any = pv.Plotter(off_screen=True)
         self.plotter.set_background("#f3f5f7")
         self._parallel = False
+        self.merged = False  # the mesh shown has its flat faces joined
         # Set when the server moves the camera, so that the browser can follow.
         self.camera_moved = False
         self._actors: dict[str, Any] = {}
@@ -774,6 +838,7 @@ class Scene:
             thin: Outline cells in runs shorter than three.
             colors: Colour name per material, to colour a mesh with materials by them.
         """
+        self.merged = False
         if not mesh.n_cells:
             return
         mask = mesh.cell_mask
@@ -786,6 +851,9 @@ class Scene:
         if not mask.any():
             return
         data = voxel_surface(mesh, mask)
+        self.merged = "merged" in data.field_data
+        if self.merged and mode == "edges":
+            mode = "surface"  # the outlines of the rectangles would pass for cells
         scalar = {
             "scalars": "fraction",
             "clim": (0.0, 1.0),

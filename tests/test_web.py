@@ -116,6 +116,7 @@ def test_load_preview_apply_sets_save(tmp_path: Path) -> None:
     zone = api.read_cgns(tmp_path / "out" / "m.cgns").zones["voxels"]
     assert {"lid", "both", "unassigned_IFace"} <= set(zone.bcs)
     assert session.cgns_bytes()[1:4] == b"HDF"
+    assert session.compact_bytes()[1:4] == b"HDF"
     assert "lid" in session.project_text()
     other = Controller({})
     other.open_project(tmp_path / "out" / "m.yaml")

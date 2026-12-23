@@ -18,7 +18,7 @@ from trame.widgets import vuetify3 as v3
 from voxelmesh_web.controller import DRAWER_WIDTH
 from voxelmesh_web.render import LINE_COLORS, REFERENCE_COLORS
 from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_LINE_ITEMS, REFERENCE_TILT_ITEMS
-from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
+from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_H5, DOWNLOAD_PROJECT
 
 _DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
 _AXES = ("e1", "e2", "e3")
@@ -744,7 +744,9 @@ def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _field("ghost_layers", "Ghost layers", type="number")
     _check("compress", "Compress (smaller file, slower to open in ParaView)")
     _heading("Download")
-    _button("Mesh", DOWNLOAD_CGNS, disabled=("!stats.length",))
+    _note("{{ size_note }}", v_if="size_note")
+    _button("Mesh (CGNS)", DOWNLOAD_CGNS, disabled=("!stats.length",))
+    _button("Mesh, compact (.h5)", DOWNLOAD_H5, disabled=("!stats.length",))
     _button("Project settings", DOWNLOAD_PROJECT, disabled=("!stats.length",))
     _heading("Save on this computer")
     _field("save_path", "Mesh file")

@@ -97,6 +97,8 @@ VIEW_KEYS = (
 
 
 # Statistics in SI units that the table shows in millimetres: name -> (power of the length, suffix).
+# Measured: 747 MB for 256^3 cells, structured layout without compression.
+_CGNS_BYTES_PER_CELL = 45
 _STAT_UNITS = {
     "cell_size_min": (1, "mm"),
     "cell_size_max": (1, "mm"),
@@ -193,6 +195,17 @@ def _hole_around(
     return snapping.edge_positions(local, edges, groups, best[1], parts)
 
 
+def size_note(cells: int) -> str:
+    """Advice for a grid box whose CGNS file is large; empty below about 1 GB."""
+    size = cells * _CGNS_BYTES_PER_CELL / 1e9
+    if size < 1.0:
+        return ""
+    return (
+        f"A CGNS file of this grid is about {size:.0f} GB without compression. The compact file "
+        "(.h5) holds the same mesh in far less, for your own solver."
+    )
+
+
 def view_state() -> dict[str, Any]:
     """State keys that only concern the display."""
     return {
@@ -226,6 +239,7 @@ def view_state() -> dict[str, Any]:
         "busy": False,
         "progress": 0,
         "stats": [],
+        "size_note": "",  # about the CGNS file of a large grid
         "clip_enabled": False,
         "clip_axis": 0,
         "clip_position": 0.5,
@@ -240,6 +254,7 @@ def view_state() -> dict[str, Any]:
         "solid_rows": [],  # the bodies of a model with several, and their materials
         "material_legend": [],  # name and colour of each material
         "color_by": "material",  # of the mesh, where it has materials
+        "mesh_note": "",  # how the view simplifies a large mesh
         "show_grid": False,
         "show_bbox": False,
         "show_reference": True,
@@ -379,6 +394,11 @@ class Controller:
                 else None,
             )
             self.scene.show_sets(mesh, self.result.sets, clip)
+        self.state["mesh_note"] = (
+            "Large mesh: flat faces are joined and cell edges hidden in this view."
+            if mesh is not None and self.scene.merged
+            else ""
+        )
         if mesh is not None:
             self.scene.show_points(self._picked)
         if reset_camera:
@@ -1015,6 +1035,7 @@ class Controller:
         self.result = result
         self._picked = np.empty((0, 3))
         self.state["stats"] = statistics_rows(result.statistics, result.mesh.dimension)
+        self.state["size_note"] = size_note(result.mesh.grid.n_cells)
         self._count_sets()
         self.redraw()
 
@@ -1391,6 +1412,7 @@ class Controller:
             "estimate",
             "solid_rows",
             "material_legend",
+            "mesh_note",
             "line_rows",
             "line_value",
             "segment_rows",
@@ -1400,6 +1422,7 @@ class Controller:
             "seg_from",
             "seg_to",
             "stats",
+            "size_note",
             "pick_mode",
             "picked_count",
             "set_name",
@@ -1524,6 +1547,12 @@ class Controller:
     def cgns_bytes(self) -> bytes:
         """CGNS file content for download."""
         target = self.upload_dir / "download.cgns"
+        api.export(self._require_result(), str(target))
+        return target.read_bytes()
+
+    def compact_bytes(self) -> bytes:
+        """Compact HDF5 file content for download."""
+        target = self.upload_dir / "download.h5"
         api.export(self._require_result(), str(target))
         return target.read_bytes()
 
