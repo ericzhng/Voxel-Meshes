@@ -712,16 +712,26 @@ def _build_legend() -> None:
                     html.Span(text)
 
 
-def build_status_bar() -> None:
+def build_status_bar(actions: dict[str, Callable[..., Any]]) -> None:
     """Latest message, mesh size, surface check and progress; errors pop up above it."""
     with v3.VFooter(app=True, height=30, classes="px-4 text-caption border-t"):
-        html.Span("{{ message || (model_info ? 'Ready' : 'No model loaded') }}")
+        html.Span(
+            "{{ message || (model_info ? 'Ready' : 'No model loaded') }}", classes="text-no-wrap"
+        )
         v3.VProgressLinear(
             v_model=("progress",),
             v_if="busy",
             color="primary",
             style="max-width:200px",
             classes="ml-4",
+        )
+        v3.VBtn(
+            "Cancel",
+            v_if="busy",
+            click=actions["cancel"],
+            size="x-small",
+            variant="tonal",
+            classes="ml-3",
         )
         v3.VSpacer()
         v3.VChip(

@@ -28,6 +28,7 @@ from voxelmesh_web.gridlines import (
     region_choices,
     segment_text,
 )
+from voxelmesh_web.jobs import Runner
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import (
     CameraState,
@@ -290,8 +291,13 @@ class Controller:
         scene: Scene | None = None,
         refresh: Callable[[], None] | None = None,
         workspace: Workspace | None = None,
+        runner: Runner | None = None,
+        mesher: Runner | None = None,
     ) -> None:
-        """Bind to a state mapping; ``scene`` and ``refresh`` are omitted in headless use."""
+        """Bind to a state mapping; ``scene`` and ``refresh`` are omitted in headless use.
+
+        ``runner`` imports geometry and ``mesher`` meshes; both default to this process.
+        """
         self.state = state
         self.scene = scene
         self._refresh = refresh or (lambda: None)
@@ -304,6 +310,8 @@ class Controller:
         self._tessellation: tuple[tuple[Any, ...], api.TriSurface] | None = None
         self._face_ids: tuple[str, list[int]] | None = None
         self.workspace = workspace or Workspace.create()
+        self.runner = runner or Runner()
+        self.mesher = mesher or Runner()
         self.upload_dir = self.workspace.uploads
         self.projects = self.workspace.projects
         state["projects_dir"] = str(self.projects)
@@ -438,7 +446,9 @@ class Controller:
         if self._tessellation is None or self._tessellation[0] != key:
             spec = self._job().input
             assert spec.path is not None
-            surface = api.load_surface(spec.path, spec.units, spec.chord_tolerance)
+            surface = self.runner.call(
+                api.load_surface, spec.path, spec.units, spec.chord_tolerance
+            )
             factors = np.asarray(spec.scale, dtype=np.float64)
             if np.any(factors != 1.0):
                 surface = surface.scaled(factors)
@@ -554,7 +564,9 @@ class Controller:
         self.state["file_path"] = str(target)
         self.state["source"] = "file"
         tolerance = self.state["chord_tolerance"]
-        dimension = api.detect_dimension(target, "mm", float(tolerance) if tolerance else None)
+        dimension = self.runner.call(
+            api.detect_dimension, target, "mm", float(tolerance) if tolerance else None
+        )
         self.state["model_dim"] = dimension
         if dimension == 2:
             self.state["slice_enabled"] = False
@@ -568,7 +580,7 @@ class Controller:
         self._update_cad_faces()
         job = self._job()
         try:
-            geometry = api.load_geometry(job, check=False)
+            geometry = self.runner.call(api.load_geometry, job, check=False)
         except ValueError:
             self.sync_slice()  # show where the plane is, so it can be moved onto the body
             raise
@@ -713,7 +725,7 @@ class Controller:
         ids: list[int] = []
         if flat and Path(path).suffix.lower() in api.CAD_SUFFIXES and Path(path).is_file():
             if self._face_ids is None or self._face_ids[0] != path:
-                self._face_ids = (path, api.cad_face_ids(path))
+                self._face_ids = (path, self.runner.call(api.cad_face_ids, path))
             ids = self._face_ids[1]
         items = [{"title": f"Face {i}", "value": str(i)} for i in ids]
         if len(ids) > 1:
@@ -1046,6 +1058,17 @@ class Controller:
             self.load()
         return self._job()
 
+    def is_current(self, job: api.MeshJob, geometry: api.Geometry | None) -> bool:
+        """Whether a mesh of ``job`` and ``geometry`` still matches the page's settings."""
+        try:
+            now = self._job()
+        except ValueError:
+            return False
+        parts = ("input", "frame", "grid", "voxelize", "materials")
+        return geometry is self.geometry and all(
+            getattr(now, part) == getattr(job, part) for part in parts
+        )
+
     def finish(self, result: api.MeshResult) -> None:
         """Show a finished run."""
         self.result = result
@@ -1058,7 +1081,7 @@ class Controller:
     def apply(self) -> None:
         """Mesh synchronously (the app runs the same steps in a worker thread)."""
         job = self.prepare()
-        result = api.run(job, geometry=self.geometry)
+        result = self.mesher.call(api.run, job, geometry=self.geometry)
         self.state["node"] = "results"  # where the mesh is shown
         self.finish(result)
 

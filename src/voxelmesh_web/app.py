@@ -10,6 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 import asyncio
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -31,6 +32,7 @@ from voxelmesh_web.controller import (
     VIEW_KEYS,
     Controller,
 )
+from voxelmesh_web.jobs import CancelledError, ProcessRunner, Runner
 from voxelmesh_web.mathml import to_mathml
 from voxelmesh_web.render import CameraState, Scene
 from voxelmesh_web.state import (
@@ -115,11 +117,15 @@ _FORM_KEYS = (
 )
 
 
-def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
+def create_server(
+    name: str = "voxelmesh", runner: Runner | None = None, mesher: Runner | None = None
+) -> tuple[Any, Controller]:
     """Build the trame server with its layout; does not start it.
 
     Args:
         name: trame server name.
+        runner: Imports geometry; this process by default.
+        mesher: Meshes; this process by default.
 
     Returns:
         The server and the session controller behind it.
@@ -137,7 +143,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             view["view"].push_camera()
             scene.camera_moved = False
 
-    session = Controller(state, scene, refresh)
+    session = Controller(state, scene, refresh, runner=runner, mesher=mesher)
     state.update(
         {
             "move_controls": _MOVE_CONTROLS,
@@ -200,7 +206,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         if not state.busy:
             session.guard(save)
 
-    async def project_open(name: str) -> None:
+    def project_open(name: str) -> None:
         if state.busy:
             return
         opened: list[Any] = []
@@ -211,15 +217,24 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         state.flush()
         if not opened or state.error:
             return
-        if opened[0].meshed:
-            await apply()
-        with state:
-            session.restore_camera(opened[0].camera)
-            session.check_unsaved()
+        saved = opened[0]
 
-    async def apply() -> None:
-        if state.busy:
-            return
+        async def restore() -> None:
+            if saved.meshed:
+                await mesh()
+            with state:
+                session.restore_camera(saved.camera)
+                session.check_unsaved()
+
+        asynchronous.create_task(restore())
+
+    def apply() -> None:
+        # A task, so that the server keeps answering: Cancel would otherwise wait for the mesh.
+        if not state.busy:
+            state.busy = True
+            asynchronous.create_task(mesh())
+
+    async def mesh() -> None:
         loop = asyncio.get_running_loop()
 
         def show(value: float, stage: str) -> None:
@@ -235,13 +250,21 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             state.message = "Generating the mesh..."
         try:
             job = session.prepare()
+            geometry = session.geometry
             result = await loop.run_in_executor(
-                None, lambda: api.run(job, geometry=session.geometry, progress=progress)
+                None,
+                lambda: session.mesher.call(api.run, job, geometry=geometry, progress=progress),
             )
             with state:
-                session.finish(result)
-                state.message = f"Mesh ready: {result.mesh.n_cells:,} cells"
-                state.node = "results"
+                if session.is_current(job, geometry):
+                    session.finish(result)
+                    state.message = f"Mesh ready: {result.mesh.n_cells:,} cells"
+                    state.node = "results"
+                else:
+                    state.message = "Settings changed while meshing: generate the mesh again"
+        except CancelledError:
+            with state:
+                state.message = "Meshing cancelled"
         except (OSError, ValueError) as exc:
             _log.warning("%s", exc)
             with state:
@@ -305,6 +328,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "add_line": guarded(session.add_line),
         "remove_line": guarded(session.remove_line),
         "apply": apply,
+        "cancel": lambda: session.mesher.cancel(),
         "check": guarded(session.check_watertight),
         "add_rule": guarded(session.add_rule_set),
         "add_picked": guarded(session.add_picked_set),
@@ -547,7 +571,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             )
             ctrl.view_reset_camera = view["view"].reset_camera
             ctrl.view_update = view["view"].update
-        build_status_bar()
+        build_status_bar(actions)
 
     return server, session
 
@@ -557,7 +581,10 @@ def main(**kwargs: Any) -> None:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     for package in ("voxelmesh", "voxelmesh_web"):
         logging.getLogger(package).setLevel(logging.INFO)
-    server, _ = create_server()
+    runner, mesher = ProcessRunner(), ProcessRunner()
+    for worker in (runner, mesher):
+        threading.Thread(target=worker.start, daemon=True).start()
+    server, _ = create_server(runner=runner, mesher=mesher)
     server.start(**kwargs)
 
 

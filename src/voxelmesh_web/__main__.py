@@ -10,4 +10,5 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 from voxelmesh_web.app import main
 
-main()
+if __name__ == "__main__":
+    main()

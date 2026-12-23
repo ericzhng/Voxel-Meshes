@@ -87,6 +87,18 @@ def test_settings_upload_keeps_the_open_model(session: Any, tmp_path: Path) -> N
         session.upload_settings(text.encode())
 
 
+def test_a_mesh_from_old_settings_is_not_current(session: Any) -> None:
+    job, geometry = session.prepare(), session.geometry
+    assert session.is_current(job, geometry)
+    session.state["layout"] = "both"  # how it is written does not change the mesh
+    assert session.is_current(job, geometry)
+    session.state["h"] = "5"
+    assert not session.is_current(job, geometry)
+    session.state["h"] = "10"
+    session.load()
+    assert not session.is_current(job, geometry)
+
+
 def test_local_use_is_unrestricted(tmp_path: Path) -> None:
     session = Controller({}, workspace=Workspace(tmp_path, tmp_path, hosted=False))
     session.state["file_path"] = str(_box(tmp_path / "any.stl"))
