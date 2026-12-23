@@ -4,7 +4,8 @@ Status: M0 to M9 implemented on 2026-12-19 and reviewed against this plan on 202
 local gate is green (ruff, mypy --strict, 172 tests). CI has not run yet. Open items and
 deviations are in §10. Python first;
 performance-critical kernels designed for a later C++ port ([KERNELS.md](KERNELS.md)). This file
-is the single plan of record.
+is the single plan of record; the milestones after M9 are detailed in
+[ROADMAP.md](ROADMAP.md).
 
 ## 1. Goal
 
@@ -468,6 +469,13 @@ behaviour.
 | M7 | CAD import (STEP/IGES via gmsh/OCC) with face tags, auto-snap features, auto patches | tiny generated STEP (box, stepped block, cylinder): volume vs. OCC mass, steps coincide with breakpoints |
 | M8 | Web UI (trame) on top of `api` | headless smoke test of state -> job mapping, no browser |
 | M9 | Performance: chunking, cell budget, profiling, winding-number fallback; C++ kernel interface spec | `benchmarks/` baseline numbers recorded |
+| M10 | Small files, low memory, input limits, working CI ([ROADMAP.md](ROADMAP.md)) | writer memory; file read by `cgnscheck` and `pyvista.CGNSReader` |
+| M11 | Exactly equal cells, suggested size, thin-wall check | cell sizes equal the request |
+| M12 | Material number per cell; overlapping solids fixed | exact volume per material |
+| M13 | Compact solver file, distances to the true surface, heat problem | second-order error on curved walls |
+| M14 | Compiled kernels, grids up to 512^3 | compiled == NumPy reference |
+| M15 | Hosted app for invited people | separate state and files per visitor |
+| M16 | Start page, forms instead of YAML, a guide | a mesh made without typing YAML |
 
 ## 7. Performance and the C++ path
 
