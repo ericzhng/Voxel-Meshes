@@ -28,10 +28,31 @@ jobs:
           trame-vtk trame-vuetify pytest ruff mypy cgns
       - name: Install package
         run: python -m pip install -e . --no-deps
-      - run: ruff check src tests examples benchmarks
-      - run: ruff format --check src tests examples benchmarks
+      - run: ruff check src tests examples benchmarks deploy
+      - run: ruff format --check src tests examples benchmarks deploy
       - run: mypy --strict src
       - name: Set up a virtual display for VTK
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgl1
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pytest -q
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image of the hosted app
+        run: docker build -f deploy/Dockerfile -t voxelmesh:ci .
+      - name: Check OpenGL and the CAD library in it
+        run: >
+          docker run --rm voxelmesh:ci xvfb-run -a /opt/conda/bin/python -c
+          "import gmsh, pyvista; gmsh.initialize(interruptible=False); gmsh.finalize();
+          p = pyvista.Plotter(off_screen=True); p.add_mesh(pyvista.Cube()); p.screenshot()"
+      - name: Start it and ask for the page
+        run: |
+          docker run -d --name app -p 8080:8080 voxelmesh:ci
+          for attempt in $(seq 60); do
+            curl -fsS -o page.html http://localhost:8080/ && break
+            sleep 2
+          done
+          docker logs app
+          grep -qi "<html" page.html
