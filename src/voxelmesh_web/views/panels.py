@@ -16,7 +16,7 @@ from trame.widgets import client, html
 from trame.widgets import vuetify3 as v3
 
 from voxelmesh_web.controller import DRAWER_WIDTH
-from voxelmesh_web.render import REFERENCE_COLORS
+from voxelmesh_web.render import LINE_COLORS, REFERENCE_COLORS
 from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_LINE_ITEMS, REFERENCE_TILT_ITEMS
 from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
 
@@ -75,7 +75,7 @@ def _note(text: str, **extra: Any) -> None:
     html.Div(text, classes="text-body-2 text-medium-emphasis mb-3", **extra)
 
 
-def _pick(label: str, mode: str) -> None:
+def _pick(label: str, mode: str, **extra: Any) -> None:
     v3.VBtn(
         label,
         click=f"pick_mode = pick_mode === '{mode}' ? '' : '{mode}'",
@@ -84,6 +84,7 @@ def _pick(label: str, mode: str) -> None:
         variant=(f"pick_mode === '{mode}' ? 'flat' : 'tonal'",),
         color=(f"pick_mode === '{mode}' ? 'primary' : undefined",),
         classes="mr-2 mb-2",
+        **extra,
     )
 
 
@@ -374,17 +375,78 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     )
 
 
+def _fixed_lines(actions: dict[str, Callable[..., Any]]) -> None:
+    """The list of grid planes (lines in 2D) that cell faces must lie on, and how to add one."""
+    _heading("Fixed grid planes", v_if="dimension >= 3")
+    _heading("Fixed grid lines", v_if="dimension < 3")
+    _note(
+        "Cell faces lie exactly on these. Positions are measured from the start of the model "
+        "along each mesh axis."
+    )
+    _note("Load a model first.", v_if="!line_rows.length")
+    with html.Div(v_for="row in line_rows", key="row.axis", classes="mb-3"):
+        html.Div("{{ row.title }}", classes="text-body-2 font-weight-medium")
+        with html.Div(v_for="line in row.lines", key="line.index"):
+            with html.Div(classes="d-flex align-center", style="gap:8px"):
+                html.Div(
+                    style=(
+                        f"width:10px;height:10px;border-radius:50%;background:{LINE_COLORS['user']}"
+                    )
+                )
+                html.Div("{{ line.text }}", classes="text-body-2", style="flex:1")
+                v3.VBtn(
+                    icon="mdi-close",
+                    size="x-small",
+                    variant="text",
+                    title="Remove",
+                    click=(actions["remove_line"], "[row.axis, line.index]"),
+                )
+            html.Div(
+                "{{ line.warning }}",
+                v_if="line.warning",
+                classes="text-caption text-warning",
+                style="margin-left:18px",
+            )
+        with html.Div(v_if="row.auto", classes="d-flex align-start", style="gap:8px"):
+            html.Div(
+                style=(
+                    "flex:none;width:10px;height:10px;margin-top:4px;border-radius:50%;"
+                    f"border:2px solid {LINE_COLORS['auto']}"
+                )
+            )
+            html.Div("{{ row.auto }}", classes="text-caption text-medium-emphasis")
+    with html.Div(v_if="line_rows.length"):
+        v3.VSelect(
+            v_model=("line_axis",),
+            label="Axis",
+            items=("line_rows.map((row) => row.axis)",),
+            hide_details=True,
+            **_DENSE,
+        )
+        _select(
+            "line_mode",
+            "Place it",
+            _options(
+                ("At a distance from the start", "distance"),
+                ("At a percentage of the length", "percent"),
+                ("In the middle", "middle"),
+                ("Dividing into equal parts", "divide"),
+            ),
+        )
+        _field("line_value", "Distance", v_if="line_mode === 'distance'", suffix="mm")
+        _field("line_value", "Percentage", v_if="line_mode === 'percent'", suffix="%")
+        _field("line_value", "Number of parts", v_if="line_mode === 'divide'")
+        _button("Add", actions["add_line"], primary=True)
+        _pick("Add from a face", "partition", v_if="dimension >= 3")
+
+
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _field("n", "Cells along the longest side", "Ignored when a cell size is given")
     _field("h", "Cell size", suffix="mm")
     _check("auto_snap", "Align grid lines with flat CAD faces")
     html.Div("{{ estimate }}", classes="text-body-2 font-weight-medium my-2")
     html.Div(v_html=("plot_svg",))
-    with _advanced("Fixed grid lines"):
-        _note("Positions in mesh coordinates (mm), separated by commas.")
-        for axis in _AXES:
-            _field(f"bp_{axis}", f"Lines on {axis}", v_if=f"dimension >= {axis[1]}")
-        _pick("Add from a face", "partition")
+    _fixed_lines(actions)
 
 
 def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:

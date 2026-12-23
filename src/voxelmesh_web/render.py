@@ -44,6 +44,9 @@ VIEWS = {
     )
 }
 _AXIS_COLORS = ("red", "green", "blue")
+# Fixed grid lines (planes in 3D): the user's in blue, those found on the model in grey.
+LINE_COLORS = {"user": "#1971c2", "auto": "#868e96"}
+
 # Colours of the reference in the view (and of its key in the panel). They differ from the red,
 # green and blue of the X, Y, Z axes and from each other, so that each can be told at a glance.
 REFERENCE_COLORS = {
@@ -499,17 +502,54 @@ class Scene:
         data = pv.PolyData(points, lines=lines.ravel())
         self._put("refgrid", data, color="#9aa5b1", opacity=0.7, line_width=1, lighting=False)
 
+    def _show_lines(
+        self,
+        frame: api.Frame,
+        low: NDArray[np.float64],
+        high: NDArray[np.float64],
+        lines: list[tuple[list[float], list[float]]],
+    ) -> None:
+        """The fixed grid lines, reaching a little beyond the grid box so that they show."""
+        dim = frame.dimension
+        margin = 0.05 * (high - low).max()
+        exact = 1e-6 * (high - low).max()
+        for a, (user, found) in enumerate(lines):
+            wide_low, wide_high = low - margin, high + margin
+            automatic = [v for v in found if all(abs(v - u) > exact for u in user)]
+            for kind, values in (("user", user), ("auto", automatic)):
+                inside = [v for v in values if low[a] - exact <= v <= high[a] + exact]
+                if kind == "auto":  # the model's ends are always lines: no need to mark them
+                    inside = [v for v in inside if low[a] + exact < v < high[a] - exact]
+                for number, value in enumerate(inside):
+                    shape = _plane(frame, wide_low, wide_high, a, value)
+                    name = f"line_{kind}{dim}_{a}_{number}"
+                    color = LINE_COLORS[kind]
+                    if dim == 3:
+                        # Automatic planes can be many: outlines only, or they bury the model.
+                        if kind == "user":
+                            self._put(name, shape, color=color, opacity=0.18, lighting=False)
+                        edge = shape.extract_all_edges()
+                        width = 2.0 if kind == "user" else 1.0
+                        self._put(
+                            f"edge_{name}", edge, color=color, line_width=width, lighting=False
+                        )
+                    else:
+                        self._put(name, shape, color=color, line_width=2.0, lighting=False)
+
     def show_frame(
         self,
         frame: api.Frame,
         grid: api.RectilinearGrid,
-        breakpoints: dict[str, list[float]],
+        lines: list[tuple[list[float], list[float]]],
         guides: tuple[NDArray[np.float64] | None, NDArray[np.float64]] | None = None,
         cover: NDArray[np.float64] | None = None,
         plane_axis: NDArray[np.float64] | None = None,
         show_reference: bool = True,
     ) -> None:
-        """The reference, and translucent planes at the fixed grid lines of a 3D mesh.
+        """The reference and the fixed grid lines (planes in 3D).
+
+        ``lines`` gives per axis the local coordinates (m) the user fixed and those found on the
+        model; empty to draw none.
 
         The reference is orange: in 2D the line along ``e1`` at the start of ``e2``, in 3D the
         plane perpendicular to ``e3`` through the middle of the grid (so it cuts the model) and a
@@ -527,12 +567,7 @@ class Scene:
         dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
         high = np.array([x[-1] for x in grid.nodes])
-        if dim == 3:
-            for name, values in breakpoints.items():
-                a = ("e1", "e2", "e3").index(name)
-                for number, value in enumerate(values):
-                    shape = _plane(frame, low, high, a, value)
-                    self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
+        self._show_lines(frame, low, high, lines)
         if not show_reference:
             return
         if dim == 3:
@@ -793,6 +828,7 @@ def set_color(number: int) -> str:
 
 __all__ = [
     "GEOMETRY_MODES",
+    "LINE_COLORS",
     "MESH_MODES",
     "REFERENCE_COLORS",
     "CameraState",

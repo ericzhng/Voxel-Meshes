@@ -11,6 +11,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 from voxelmesh.config import MeshJob, job_from_dict, job_to_dict, load_job, save_job
 from voxelmesh.export import read_cgns
 from voxelmesh.frame import Frame
+from voxelmesh.geometry.features import snap_coordinates
 from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.region import PolyRegion
 from voxelmesh.geometry.validate import check_surface
@@ -64,5 +65,6 @@ __all__ = [
     "run",
     "save_job",
     "save_project",
+    "snap_coordinates",
     "update_sets",
 ]

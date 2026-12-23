@@ -23,7 +23,13 @@ from trame_server.utils import asynchronous
 
 from voxelmesh import api
 from voxelmesh_web import picking
-from voxelmesh_web.controller import DRAWER_WIDTH, GEOMETRY_KEYS, VIEW_KEYS, Controller
+from voxelmesh_web.controller import (
+    DRAWER_WIDTH,
+    GEOMETRY_KEYS,
+    GRID_NODES,
+    VIEW_KEYS,
+    Controller,
+)
 from voxelmesh_web.mathml import to_mathml
 from voxelmesh_web.render import CameraState, Scene
 from voxelmesh_web.state import (
@@ -281,6 +287,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             )
         ),
         "remove": guarded(session.remove),
+        "add_line": guarded(session.add_line),
+        "remove_line": guarded(session.remove_line),
         "apply": apply,
         "check": guarded(session.check_watertight),
         "add_rule": guarded(session.add_rule_set),
@@ -420,8 +428,13 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_node(node: str, **_: Any) -> None:
         nonlocal shown_node
         state.pick_mode = ""  # picking belongs to the form that started it
-        if (node == "frame") != (shown_node == "frame"):
-            session.guard(session.redraw)  # the reference is drawn in its own step only
+
+        def step(name: str) -> str:
+            return "grid" if name in GRID_NODES else name
+
+        # The reference and the fixed grid lines are each drawn in their own step only.
+        if {step(node), step(shown_node)} & {"frame", "grid"} and step(node) != step(shown_node):
+            session.guard(session.redraw)
         shown_node = node
 
     @state.change("auto_patches")

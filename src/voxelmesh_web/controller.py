@@ -22,6 +22,7 @@ from numpy.typing import NDArray
 
 from voxelmesh import api
 from voxelmesh_web import picking, project
+from voxelmesh_web.gridlines import line_warnings, new_positions
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import (
     CameraState,
@@ -64,6 +65,7 @@ GEOMETRY_KEYS = (
     "slice_normal",
     *FORMULA_KEYS,
 )
+GRID_NODES = ("grid", "segments", "zones")  # tree nodes of the Grid step
 DRAWER_WIDTH = 340  # px, the default width of the tree and form panel at the left
 # Display options that belong to a project, besides the job settings.
 VIEW_KEYS = (
@@ -141,6 +143,10 @@ def view_state() -> dict[str, Any]:
         "cad_faces": [],
         "plot_svg": "",
         "estimate": "",
+        "line_rows": [],  # the list of fixed grid lines, per axis
+        "line_axis": "e1",
+        "line_mode": "distance",
+        "line_value": "",
         "busy": False,
         "progress": 0,
         "stats": [],
@@ -251,10 +257,12 @@ class Controller:
                 if mesh is None:
                     # The reference is drawn in its own step only, and can be switched off.
                     shown = self.state["node"] == "frame" and bool(self.state["show_reference"])
+                    # Fixed grid lines are drawn in the Grid step and the ones below it.
+                    lines = self._lines(job, frame) if self.state["node"] in GRID_NODES else []
                     self.scene.show_frame(
                         frame,
                         grid,
-                        job.grid.breakpoints,
+                        lines,
                         self._reference_guides(frame) if shown else None,
                         self.geometry.vertices,
                         self._plane_axis(frame),
@@ -670,12 +678,103 @@ class Controller:
             return
         job = job_from_state(self.state)
         frame = api.make_frame(job.frame, self.geometry)
+        self._list_lines(job, frame)  # first: the grid may refuse the settings
         grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
         self.state["plot_svg"] = spacing_svg(grid)
         text = f"{grid.n_cells:,} cells in the grid box"
         if grid.n_cells > api.CELL_BUDGET:
             text += f" (above the budget of {api.CELL_BUDGET:,})"
         self.state["estimate"] = text
+
+    def _lines(self, job: api.MeshJob, frame: api.Frame) -> list[tuple[list[float], list[float]]]:
+        """Per axis: the lines the user fixed and those found on the model, both in m."""
+        assert self.geometry is not None
+        local = frame.to_local(self.geometry.vertices)
+        found = (
+            api.snap_coordinates(self.geometry, local)
+            if job.grid.auto_snap
+            else [[] for _ in range(frame.dimension)]
+        )
+        return [
+            (list(job.grid.breakpoints.get(f"e{a + 1}", [])), found[a])
+            for a in range(frame.dimension)
+        ]
+
+    def _list_lines(self, job: api.MeshJob, frame: api.Frame) -> None:
+        """Fill the list of fixed grid lines; positions are from the start of the model."""
+        assert self.geometry is not None
+        local = frame.to_local(self.geometry.vertices)
+        low, high = local.min(axis=0) * 1e3, local.max(axis=0) * 1e3  # mm
+        size = high - low
+        h = job.grid.h * 1e3 if job.grid.h else None
+        if h is None and job.grid.n:
+            h = float(size.max()) / job.grid.n
+        rows = []
+        for a, (user, found) in enumerate(self._lines(job, frame)):
+            cell = h or 0.0
+            gap = job.grid.min_gap * 1e3 if job.grid.min_gap is not None else 0.1 * cell
+            values = [v * 1e3 for v in user]
+            automatic = [v * 1e3 for v in found]
+            warnings = line_warnings(values, automatic, float(low[a]), float(high[a]), cell, gap)
+            inner = [
+                f"{v - low[a] + 0.0:.6g}"
+                for v in automatic
+                if low[a] + 1e-6 * size[a] < v < high[a] - 1e-6 * size[a]
+            ]
+            axis = frame.axes[a]
+            k = int(np.argmax(np.abs(axis)))
+            along = (
+                f" along {'+' if axis[k] > 0 else '-'}{'xyz'[k]}" if abs(axis[k]) > 1 - 1e-9 else ""
+            )
+            rows.append(
+                {
+                    "axis": f"e{a + 1}",
+                    "title": f"e{a + 1}{along}, 0 to {size[a]:.6g} mm",
+                    "lines": [
+                        {"index": i, "text": f"{v - low[a] + 0.0:.6g} mm", "warning": w}
+                        for i, (v, w) in enumerate(zip(values, warnings, strict=True))
+                    ],
+                    "auto": f"Automatic (CAD): {', '.join(inner)} mm" if inner else "",
+                }
+            )
+        self.state["line_rows"] = rows
+        if self.state["line_axis"] not in [row["axis"] for row in rows]:
+            self.state["line_axis"] = "e1"
+
+    def add_line(self) -> None:
+        """Fix the grid lines the form describes on its axis.
+
+        Raises:
+            ValueError: Without a model, or for a position that cannot be used.
+        """
+        if self.geometry is None:
+            raise ValueError("load a model first")
+        job = job_from_state(self.state)
+        frame = api.make_frame(job.frame, self.geometry)
+        axis = str(self.state["line_axis"])
+        names = [f"e{a + 1}" for a in range(frame.dimension)]
+        if axis not in names:
+            raise ValueError(f"there is no axis {axis}")
+        local = frame.to_local(self.geometry.vertices)[:, names.index(axis)] * 1e3  # mm
+        low, high = float(local.min()), float(local.max())
+        positions = new_positions(
+            str(self.state["line_mode"]), str(self.state["line_value"]), low, high
+        )
+        values = parse_numbers(self.state[f"bp_{axis}"])
+        for position in positions:
+            if all(abs(position - v) > 1e-6 * (high - low) for v in values):
+                values.append(position)
+        self.state[f"bp_{axis}"] = ", ".join(f"{v + 0.0:.9g}" for v in values)
+        self.preview_grid()
+        self.redraw()
+
+    def remove_line(self, axis: str, index: int) -> None:
+        """Take one of the user's fixed grid lines away."""
+        values = parse_numbers(self.state[f"bp_{axis}"])
+        del values[index]
+        self.state[f"bp_{axis}"] = ", ".join(f"{v:.9g}" for v in values)
+        self.preview_grid()
+        self.redraw()
 
     def add_segment(self, segment: dict[str, Any]) -> None:
         """Append a segment distribution to its axis."""
@@ -899,6 +998,8 @@ class Controller:
             "cad_faces",
             "plot_svg",
             "estimate",
+            "line_rows",
+            "line_value",
             "stats",
             "pick_mode",
             "picked_count",
