@@ -139,6 +139,9 @@ def _positive(state: Mapping[str, Any], key: str, label: str) -> float:
 
 # Base planes of the reference: (first in-plane axis u, second v, normal n = u x v), by name.
 _REFERENCE_PLANES = {"xy": ("x", "y", "z"), "yz": ("y", "z", "x"), "zx": ("z", "x", "y")}
+# Settings of the reference plane, reset together by the Default button.
+REFERENCE_KEYS = ("ref_plane", "ref_tilt_axis", "ref_tilt", "ref_line", "ref_spin")
+
 # Select items for the axes a reference plane can be tilted about (those lying in it).
 REFERENCE_TILT_ITEMS = {
     plane: [{"title": f"{k} axis", "value": k} for k in axes[:2]]

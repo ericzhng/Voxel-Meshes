@@ -296,6 +296,10 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
         "The reference gives the direction of the voxel mesh. The model is not turned; the grid "
         "follows the reference."
     )
+    with html.Div(classes="d-flex align-center", style="gap:8px"):
+        with html.Div(style="flex:1"):
+            _check("show_reference", "Show the reference in the view")
+        _button("Default", actions["reference_default"])
     with html.Div(v_if="dimension >= 3"):
         _heading("Reference plane")
         _select(

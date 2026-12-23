@@ -78,6 +78,7 @@ _DISPLAY_KEYS = (
     "show_pinch",
     "show_grid",
     "show_bbox",
+    "show_reference",
 )
 _FORM_KEYS = (
     "ref_plane",
@@ -289,6 +290,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         "view": animate_view,
         "fit": animate_fit,
         "projection": guarded(session.toggle_projection),
+        "reference_default": guarded(session.reset_reference),
     }
 
     server.trigger("project_new")(project_new)
@@ -416,8 +418,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_node(node: str, **_: Any) -> None:
         nonlocal shown_node
         state.pick_mode = ""  # picking belongs to the form that started it
-        if (node == "geometry") != (shown_node == "geometry"):
-            session.guard(session.redraw)  # the reference axes show from the second step on
+        if (node == "frame") != (shown_node == "frame"):
+            session.guard(session.redraw)  # the reference is drawn in its own step only
         shown_node = node
 
     @state.change("auto_patches")

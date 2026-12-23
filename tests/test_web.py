@@ -1134,7 +1134,7 @@ def test_reference_angle_turns_the_grid_not_the_ellipse() -> None:
 
 def test_reference_line_is_drawn_along_e1() -> None:
     session = Controller({})
-    session.state.update(source="implicit", dimension=2, h="10", ref_spin="30")
+    session.state.update(source="implicit", dimension=2, h="10", ref_spin="30", node="frame")
     session.scene = Scene()
     session.load()
     points = session.scene.plotter.renderer.actors["reference2"].mapper.dataset.points
@@ -1152,7 +1152,7 @@ def test_reference_line_is_drawn_along_e1() -> None:
 
 def test_tilted_reference_plane_cuts_through_the_model(tmp_path: Path) -> None:
     session = _box_session(tmp_path)  # a 40 x 30 x 20 mm box
-    session.state.update(ref_plane="xy", ref_tilt_axis="y", ref_tilt="30")
+    session.state.update(ref_plane="xy", ref_tilt_axis="y", ref_tilt="30", node="frame")
     session.load()
     session.apply()
     assert session.result is not None
@@ -1202,7 +1202,9 @@ def test_meshing_direction_must_start_in_the_plane() -> None:
 
 def test_the_2d_reference_line_is_dotted() -> None:
     session = Controller({})
-    session.state.update(source="implicit", dimension=2, h="10", ref_line="y", ref_spin="10")
+    session.state.update(
+        source="implicit", dimension=2, h="10", ref_line="y", ref_spin="10", node="frame"
+    )
     session.scene = Scene()
     session.load()
     points = session.scene.plotter.renderer.actors["reference2"].mapper.dataset.points
@@ -1238,7 +1240,17 @@ def test_reference_axes_show_from_the_reference_step_on(tmp_path: Path) -> None:
     np.testing.assert_allclose(tilt.mean(axis=0), start.mean(axis=0), atol=1e-9)  # one centre
     session.state["node"] = "grid"
     session.redraw()
-    assert drawn("reference_tilt")
+    assert not drawn("reference_tilt")  # drawn in the Reference plane step only
+    assert not drawn("reference3")
+    session.state.update(node="frame", show_reference=False)
+    session.redraw()
+    assert not drawn("reference_tilt")  # unless it is switched off
+    assert not drawn("reference3")
+    assert not drawn("reference_e1")
+    session.state["show_reference"] = True
+    session.redraw()
+    assert drawn("reference3")
+    assert drawn("reference_e1")
 
 
 def test_2d_reference_shows_only_the_start_axis() -> None:
@@ -1308,3 +1320,30 @@ def test_meshing_direction_moves_only_its_line_not_the_plane(tmp_path: Path) -> 
         assert not np.allclose(moved, line)  # the dotted line is what turned
     # The plane is centred on the model and still cuts through it.
     np.testing.assert_allclose(plane.mean(axis=0), [0.02, 0.015, 0.01], atol=1e-9)
+
+
+def test_default_button_resets_the_reference(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    defaults = default_state()
+    session.state.update(
+        ref_plane="zx",
+        ref_tilt_axis="x",
+        ref_tilt="25",
+        ref_line="x",
+        ref_spin="40",
+        show_reference=False,
+    )
+    session.reset_reference()
+    for key in ("ref_plane", "ref_tilt_axis", "ref_tilt", "ref_line", "ref_spin"):
+        assert session.state[key] == defaults[key]
+    assert session.state["show_reference"] is True
+    assert job_from_state(session.state).frame.normal == [0.0, 0.0, 1.0]
+
+
+def test_the_reference_is_not_drawn_in_the_geometry_step(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    assert session.state["node"] == "geometry"
+    session.redraw()
+    actors = session.scene.plotter.renderer.actors
+    for name in ("reference3", "reference_e1", "reference_tilt", "reference_start"):
+        assert name not in actors or not actors[name].visibility

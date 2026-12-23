@@ -34,6 +34,7 @@ from voxelmesh_web.render import (
 )
 from voxelmesh_web.state import (
     FORMULA_KEYS,
+    REFERENCE_KEYS,
     base_reference,
     default_state,
     fit_reference,
@@ -75,6 +76,7 @@ VIEW_KEYS = (
     "show_pinch",
     "show_grid",
     "show_bbox",
+    "show_reference",
     "save_path",
 )
 
@@ -150,6 +152,7 @@ def view_state() -> dict[str, Any]:
         "show_pinch": True,
         "show_grid": False,
         "show_bbox": False,
+        "show_reference": True,
         "grid_step": "",
         "bbox_size": "",
         "grid_ticks": [],
@@ -244,13 +247,16 @@ class Controller:
                 self._show_guides(view)
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
+                    # The reference is drawn in its own step only, and can be switched off.
+                    shown = self.state["node"] == "frame" and bool(self.state["show_reference"])
                     self.scene.show_frame(
                         frame,
                         grid,
                         job.grid.breakpoints,
-                        self._reference_guides(frame),
+                        self._reference_guides(frame) if shown else None,
                         self.geometry.vertices,
                         self._plane_axis(frame),
+                        show_reference=shown,
                     )
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
@@ -351,9 +357,7 @@ class Controller:
     def _reference_guides(
         self, frame: api.Frame
     ) -> tuple[NDArray[np.float64] | None, NDArray[np.float64]] | None:
-        """The tilt and start axes of the reference; only from the Reference plane step on."""
-        if self.state["node"] == "geometry":
-            return None
+        """The tilt and start axes of the reference."""
         tilt, start = reference_guides(self.state, tilted=frame.dimension == 3)
         return (None if tilt is None else np.array(tilt)), np.array(start)
 
@@ -870,6 +874,12 @@ class Controller:
         """Take the current settings as the saved ones."""
         self._saved = self._snapshot()
         self.state["unsaved"] = False
+
+    def reset_reference(self) -> None:
+        """Put every reference plane setting, and its visibility, back to the default."""
+        defaults = {**default_state(), **view_state()}
+        for key in (*REFERENCE_KEYS, "show_reference"):
+            self.state[key] = defaults[key]
 
     def new_project(self) -> None:
         """Drop the model and mesh and return all settings to their defaults."""

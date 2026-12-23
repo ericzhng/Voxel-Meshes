@@ -502,6 +502,7 @@ class Scene:
         guides: tuple[NDArray[np.float64] | None, NDArray[np.float64]] | None = None,
         cover: NDArray[np.float64] | None = None,
         plane_axis: NDArray[np.float64] | None = None,
+        show_reference: bool = True,
     ) -> None:
         """The reference, and translucent planes at the fixed grid lines of a 3D mesh.
 
@@ -516,6 +517,7 @@ class Scene:
         ``cover`` gives the global points ``(N, 3)`` (m) that the 3D reference plane centres on and
         reaches beyond (default: the grid box). ``plane_axis`` is the first axis of the tilted
         plane (a global unit vector, default ``e1``) that the drawn rectangle is aligned to.
+        With ``show_reference`` false only the fixed grid lines are drawn.
         """
         dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
@@ -526,6 +528,8 @@ class Scene:
                 for number, value in enumerate(values):
                     shape = _plane(frame, low, high, a, value)
                     self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
+        if not show_reference:
+            return
         if dim == 3:
             # The plane belongs to the reference plane alone: it is built from the tilted axes of
             # that plane and centred on the model, so neither the start axis nor the angle of the
