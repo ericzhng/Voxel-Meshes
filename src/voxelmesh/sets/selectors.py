@@ -133,6 +133,46 @@ def _side(ctx: _Context, kind: str, value: str) -> Ids:
     return np.unique(ctx.edges[1][rows])
 
 
+def _material_number(ctx: _Context, value: Any) -> int:
+    """Number of a material given by name or number."""
+    names = ctx.mesh.material_names
+    if ctx.mesh.material is None:
+        raise ValueError("material selectors need a model with several solids")
+    if isinstance(value, str) and value in names:
+        return names.index(value) + 1
+    if isinstance(value, int) and 1 <= value <= len(names):
+        return value
+    raise ValueError(f"no material {value!r}; the mesh has {list(names)}")
+
+
+def _material(ctx: _Context, kind: str, value: Any) -> Ids:
+    """Nodes of the cells of a material, or boundary faces and edges of those cells."""
+    number = _material_number(ctx, value)
+    assert ctx.mesh.material is not None
+    if kind == "node":
+        return np.flatnonzero(ctx.mesh.node_mask(ctx.mesh.material == number).ravel())
+    rows = np.flatnonzero(ctx.mesh.material[tuple(ctx.faces.cell.T)] == number)
+    return rows if kind == "face" else np.unique(ctx.edges[1][rows])
+
+
+def _interface(ctx: _Context, kind: str, value: Any) -> Ids:
+    """Nodes where one material meets another, or meets a given second one."""
+    wanted = list(value) if isinstance(value, list | tuple) else [value]
+    if len(wanted) not in (1, 2):
+        raise ValueError("interface takes one material or a pair")
+    if kind != "node":
+        raise ValueError("interface selects nodes: use kind: node")
+    numbers = [_material_number(ctx, item) for item in wanted]
+    material = ctx.mesh.material
+    assert material is not None
+    first = ctx.mesh.node_mask(material == numbers[0])
+    if len(numbers) == 2:
+        second = material == numbers[1]
+    else:
+        second = (material > 0) & (material != numbers[0])
+    return np.flatnonzero((first & ctx.mesh.node_mask(second)).ravel())
+
+
 def _cad_faces(ctx: _Context, kind: str, wanted: Sequence[Any]) -> Ids:
     by_name = {name: tag for tag, name in ctx.tag_names.items()}
     known = set(ctx.piece_tags.tolist())
@@ -210,6 +250,10 @@ def _one(ctx: _Context, kind: str, key: str, value: Any, select: dict[str, Any])
         return _side(ctx, kind, value)
     if key == "cad_faces":
         return _cad_faces(ctx, kind, value)
+    if key == "material":
+        return _material(ctx, kind, value)
+    if key == "interface":
+        return _interface(ctx, kind, value)
     if key == "points":
         return _nearest(ctx, kind, value)
     if key == "ids":

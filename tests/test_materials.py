@@ -286,3 +286,46 @@ def test_cgns_holds_materials(tmp_path: Path, layout: str) -> None:
     if checker:
         out = subprocess.run([checker, target], capture_output=True, text=True, check=False)
         assert "ERROR" not in out.stdout
+
+
+def test_sets_by_material_and_interface(tmp_path: Path) -> None:
+    path = _write(tmp_path / "a.step", _touching)
+    materials = [{"name": "left", "solids": [1]}, {"name": "right", "solids": [2]}]
+    rules = [
+        {"name": "end", "select": {"material": "left", "side": "e1_min"}},
+        {"name": "skin", "select": {"material": 2}},
+        {"name": "body", "kind": "node", "select": {"material": "left"}},
+        {"name": "joint", "kind": "node", "select": {"interface": ["left", "right"]}},
+        {"name": "other", "kind": "node", "select": {"interface": "right"}},
+    ]
+    result = api.run(_job(path, 0.01, materials=materials, sets=rules))
+    sizes = result.statistics["patches"]
+    # Cells of 10 mm: left is 4 x 5 x 5, right 6 x 5 x 5.
+    assert sizes["end"] == 25
+    assert sizes["skin"] == 25 + 4 * 6 * 5
+    assert sizes["body"] == 5 * 6 * 6
+    assert sizes["joint"] == sizes["other"] == 36
+    assert result.statistics["interface_faces"] == 25
+    mesh = result.mesh
+    assert mesh.material is not None
+    faces = api.interface_faces(mesh.material)
+    assert set(faces.axis.tolist()) == {0}
+    assert set(faces.index[:, 0].tolist()) == {4}
+    np.testing.assert_array_equal(mesh.material[tuple(faces.cell.T)], 1)
+
+
+@pytest.mark.parametrize(
+    ("kind", "select", "message"),
+    [
+        ("face", {"material": "gold"}, "no material"),
+        ("face", {"interface": [1, 2]}, "kind: node"),
+        ("node", {"interface": [1, 2, 3]}, "one material or a pair"),
+    ],
+)
+def test_bad_material_selectors(
+    tmp_path: Path, kind: str, select: dict[str, Any], message: str
+) -> None:
+    path = _write(tmp_path / "a.step", _touching)
+    rule = {"name": "s", "kind": kind, "select": select}
+    with pytest.raises(ValueError, match=message):
+        api.run(_job(path, 0.01, sets=[rule]))

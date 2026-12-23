@@ -114,6 +114,34 @@ def boundary_faces(mask: NDArray[np.bool_]) -> BoundaryFaces:
     return BoundaryFaces(axis, outward, index, cell)
 
 
+def interface_faces(material: NDArray[np.int32]) -> BoundaryFaces:
+    """Faces between two kept cells of different materials, ordered by axis then index.
+
+    Args:
+        material: Material number per cell, 0 in void cells.
+
+    Returns:
+        The faces, with their normal towards increasing index (``outward`` is +1) and ``cell``
+        the cell on the low side.
+    """
+    dim = material.ndim
+    axes, indices = [], []
+    for a in range(dim):
+        low: list[slice] = [slice(None)] * dim
+        high: list[slice] = [slice(None)] * dim
+        low[a], high[a] = slice(0, -1), slice(1, None)
+        first, second = material[tuple(low)], material[tuple(high)]
+        index = np.argwhere((first != second) & (first > 0) & (second > 0))
+        index[:, a] += 1
+        axes.append(np.full(len(index), a))
+        indices.append(index)
+    axis = np.concatenate(axes)
+    index = np.concatenate(indices)
+    cell = index.copy()
+    cell[np.arange(len(axis)), axis] -= 1
+    return BoundaryFaces(axis, np.ones(len(axis), np.int64), index, cell)
+
+
 @dataclass(frozen=True)
 class BoundaryEdges:
     """Edges of the boundary faces of a 3D mesh.

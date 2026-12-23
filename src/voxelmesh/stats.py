@@ -16,7 +16,7 @@ from numpy.typing import NDArray
 
 from voxelmesh.mesh.pinch import count_pinches
 from voxelmesh.mesh.thin import thin_cells
-from voxelmesh.mesh.topology import count_components
+from voxelmesh.mesh.topology import count_components, interface_faces
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
 
 
@@ -100,4 +100,5 @@ def mesh_statistics(
                 row["volume_error_percent"] = 100.0 * (row["volume"] - reference) / reference
             table.append(row)
         stats["materials"] = table
+        stats["interface_faces"] = len(interface_faces(mesh.material))
     return stats

@@ -61,12 +61,20 @@ class VoxelMesh:
         """Number of kept cells."""
         return int(np.count_nonzero(self.cell_mask))
 
-    def node_mask(self) -> NDArray[np.bool_]:
-        """Nodes used by at least one kept cell, shape ``grid.shape + 1``."""
+    def node_mask(self, cells: NDArray[np.bool_] | None = None) -> NDArray[np.bool_]:
+        """Nodes used by at least one of the cells, shape ``grid.shape + 1``.
+
+        Args:
+            cells: Cells of the box, shape ``grid.shape``; the kept cells if omitted.
+
+        Returns:
+            True for every corner of such a cell.
+        """
+        cells = self.cell_mask if cells is None else cells
         mask = np.zeros(tuple(n + 1 for n in self.grid.shape), dtype=bool)
         for corner in CORNERS[self.dimension]:
             index = tuple(slice(o, o + n) for o, n in zip(corner, self.grid.shape, strict=True))
-            mask[index] |= self.cell_mask
+            mask[index] |= cells
         return mask
 
     def cell_volumes(self) -> NDArray[np.float64]:

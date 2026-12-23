@@ -21,7 +21,7 @@ from voxelmesh.io.cad import cad_face_ids
 from voxelmesh.io.load import detect_dimension, load_surface
 from voxelmesh.io.project import load_project, save_project
 from voxelmesh.mesh.thin import thin_cells
-from voxelmesh.mesh.topology import boundary_faces, face_edges
+from voxelmesh.mesh.topology import boundary_faces, face_edges, interface_faces
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
 from voxelmesh.pipeline import (
     CELL_BUDGET,
@@ -57,6 +57,7 @@ __all__ = [
     "detect_dimension",
     "export",
     "face_edges",
+    "interface_faces",
     "job_from_dict",
     "job_to_dict",
     "load_geometry",
