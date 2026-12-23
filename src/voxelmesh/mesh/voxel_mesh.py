@@ -9,6 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import product
 
 import numpy as np
@@ -16,6 +17,7 @@ from numpy.typing import NDArray
 
 from voxelmesh.frame import Frame
 from voxelmesh.grid import RectilinearGrid
+from voxelmesh.mesh.topology import BoundaryFaces, boundary_faces
 
 # CGNS QUAD_4 / HEXA_8 corner order: counter-clockwise bottom face, then the top face.
 _QUAD = ((0, 0), (1, 0), (1, 1), (0, 1))
@@ -32,6 +34,9 @@ class VoxelMesh:
         fraction: Inside fraction per cell, shape ``grid.shape``.
         cell_mask: True for kept cells.
         pinch_filled: True for cells added to remove edge or corner contacts.
+        pinches: Edge or corner contacts that are left, if already known; else ``None``.
+
+    The masks must not be changed after the mesh is made: ``boundary_faces`` is kept.
     """
 
     grid: RectilinearGrid
@@ -39,6 +44,7 @@ class VoxelMesh:
     fraction: NDArray[np.float32]
     cell_mask: NDArray[np.bool_]
     pinch_filled: NDArray[np.bool_]
+    pinches: int | None = None
 
     @property
     def dimension(self) -> int:
@@ -65,9 +71,21 @@ class VoxelMesh:
             volume = np.multiply.outer(volume, self.grid.sizes(axis))
         return np.asarray(volume, dtype=np.float64)
 
+    @cached_property
+    def boundary_faces(self) -> BoundaryFaces:
+        """Faces between a kept cell and a void cell or the outside; computed once."""
+        return boundary_faces(self.cell_mask)
+
     def volume(self) -> float:
         """Total volume (area in 2D) of the kept cells."""
-        return float(np.sum(self.cell_volumes()[self.cell_mask]))
+        # One slab of the first axis at a time, without an array of all cell volumes.
+        first, *rest = (self.grid.sizes(a) for a in range(self.dimension))
+        total = 0.0
+        for size, slab in zip(first, self.cell_mask, strict=True):
+            for other in reversed(rest):
+                slab = slab @ other
+            total += float(size * slab)
+        return total
 
     def node_points(self, ijk: NDArray[np.int64]) -> NDArray[np.float64]:
         """Global coordinates ``(N, 3)`` of the nodes with indices ``(N, dimension)``."""

@@ -206,7 +206,10 @@ def classify(
     keep = fraction >= settings.threshold - _KEEP_TOLERANCE
     keep, added = resolve_pinches(keep, fraction, settings.pinch)
     keep = drop_small_components(keep, settings.min_component_cells)
-    return VoxelMesh(grid, frame, fraction, keep, added & keep)
+    # Filling or removing goes on until no contact is left, and dropping whole components
+    # cannot make a new one.
+    pinches = None if settings.pinch == "report" else 0
+    return VoxelMesh(grid, frame, fraction, keep, added & keep, pinches)
 
 
 def _fractions(

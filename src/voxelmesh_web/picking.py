@@ -114,7 +114,7 @@ def view_ray(
 
 def entities(mesh: api.VoxelMesh, kind: str) -> NDArray[np.float64]:
     """Global points ``(N, 3)`` of the pickable ``"face"``, ``"edge"`` or ``"node"`` entities."""
-    faces = api.boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     if kind == "node":
         return mesh.node_points(np.unique(faces.node_indices().reshape(-1, mesh.dimension), axis=0))
     if kind == "edge" and mesh.dimension == 3:
@@ -131,7 +131,7 @@ def front_facing(mesh: api.VoxelMesh, kind: str, eye: NDArray[np.float64]) -> ND
         kind: ``"face"``, ``"edge"`` or ``"node"``.
         eye: Camera position, far along the view direction for parallel projection.
     """
-    faces = api.boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     centres = mesh.frame.to_global(faces.centroids(mesh.grid))
     normals = faces.normals() @ mesh.frame.axes
     towards = eye - centres
@@ -153,14 +153,14 @@ def front_facing(mesh: api.VoxelMesh, kind: str, eye: NDArray[np.float64]) -> ND
 
 def boundary_polygons(mesh: api.VoxelMesh) -> NDArray[np.float64]:
     """Global corner coordinates of the 3D boundary faces ``(F, 4, 3)``."""
-    faces = api.boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     ijk = faces.node_indices()
     return mesh.node_points(ijk.reshape(-1, mesh.dimension)).reshape(*ijk.shape[:2], 3)
 
 
 def _segments(mesh: api.VoxelMesh, kind: str) -> NDArray[np.float64] | None:
     """Global end points ``(N, 2, 3)`` of line-like entities, ordered as :func:`entities`."""
-    faces = api.boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     if kind == "face" and mesh.dimension == 2:
         return boundary_polygons(mesh)
     if kind == "edge" and mesh.dimension == 3:

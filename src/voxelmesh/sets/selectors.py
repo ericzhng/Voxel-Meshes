@@ -19,7 +19,6 @@ from numpy.typing import NDArray
 from voxelmesh.config import AXIS_NAMES, SetRule
 from voxelmesh.mesh.topology import (
     BoundaryEdges,
-    boundary_faces,
     face_edges,
     nearest_tags,
 )
@@ -47,7 +46,7 @@ class _Context:
         self.pieces = pieces
         self.piece_tags = piece_tags
         self.tag_names = tag_names
-        self.faces = boundary_faces(mesh.cell_mask)
+        self.faces = mesh.boundary_faces
         self.resolved: dict[str, NamedSet] = {}
 
     @cached_property

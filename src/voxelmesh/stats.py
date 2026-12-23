@@ -14,7 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from voxelmesh.mesh.pinch import count_pinches
-from voxelmesh.mesh.topology import boundary_faces, count_components
+from voxelmesh.mesh.topology import count_components
 from voxelmesh.mesh.voxel_mesh import VoxelMesh
 
 
@@ -61,9 +61,11 @@ def mesh_statistics(mesh: VoxelMesh, geometry_volume: float | None = None) -> di
         "cells": mesh.n_cells,
         "active_range": [[int(u[0]), int(u[-1]) + 1] if len(u) else [0, 0] for u in used],
         "nodes": int(np.count_nonzero(mesh.node_mask())),
-        "boundary_faces": len(boundary_faces(mesh.cell_mask)),
+        "boundary_faces": len(mesh.boundary_faces),
         "pinch_filled": int(np.count_nonzero(mesh.pinch_filled)),
-        "pinches_remaining": count_pinches(mesh.cell_mask),
+        "pinches_remaining": count_pinches(mesh.cell_mask)
+        if mesh.pinches is None
+        else mesh.pinches,
         "components": count_components(mesh.cell_mask)[1],
         "volume": volume,
         "cell_size_min": [float(np.min(s)) for s in sizes],

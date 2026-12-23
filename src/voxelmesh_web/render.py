@@ -252,7 +252,7 @@ def set_data(
     Returns:
         Points, lines or quads in global coordinates.
     """
-    faces = api.boundary_faces(mesh.cell_mask)
+    faces = mesh.boundary_faces
     if item.kind == "node":
         shape = tuple(n + 1 for n in mesh.grid.shape)
         ijk = np.stack(np.unravel_index(item.ids, shape), axis=1)
