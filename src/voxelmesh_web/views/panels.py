@@ -631,11 +631,14 @@ _RESIZE_SCRIPT = """
 (() => {
   const least = 240, start = __START__;
   let drag = false, width = start;
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit = (a) => { const n = Math.hypot(...a) || 1; return a.map((v) => v / n); };
   const guide = () => document.getElementById("drawer-guide");
   const limit = (x) => Math.min(Math.max(x, least), window.innerWidth * 0.6);
   // Resizing clears the canvas, and the view draws it again a moment later. A snapshot of the view
-  // is laid over the old area until then, so that nothing blinks.
-  const freeze = async (view) => {
+  // is laid over it until then, so that nothing blinks. The view area grows or shrinks at its
+  // left edge by `delta` px, so the snapshot moves back by `delta` to stay where it was on screen.
+  const freeze = async (view, delta) => {
     const canvas = document.querySelector("#view-area canvas");
     if (!canvas || !view || !view.captureImage) return null;
     try {
@@ -646,19 +649,46 @@ _RESIZE_SCRIPT = """
       img.src = URL.createObjectURL(blob);
       await img.decode();  // ready to paint in the very next frame
       img.style.cssText = "position:absolute;pointer-events:none;z-index:0;max-width:none;" +
-        "left:" + (rect.left - host.left) + "px;top:" + (rect.top - host.top) + "px;" +
-        "width:" + rect.width + "px;height:" + rect.height + "px";
+        "left:" + (rect.left - host.left - delta) + "px;top:" + (rect.top - host.top) + "px;" +
+        "width:" + rect.width + "px;height:" + rect.height + "px;" +
+        "clip-path:inset(0 0 0 " + Math.max(delta, 0) + "px)";
       canvas.parentElement.appendChild(img);
       return img;
     } catch (err) {
       return null;
     }
   };
+  // The centre of the view area moves by delta / 2 px. Moving the camera sideways by as much
+  // keeps the model where it is on screen, instead of following the centre.
+  const keepInPlace = (view, delta) => {
+    const canvas = document.querySelector("#view-area canvas");
+    if (!canvas || !view || !view.getCamera || !view.setCamera) return;
+    const cam = view.getCamera();
+    const sub = (p, q) => p.map((v, i) => v - q[i]);
+    const forward = sub(cam.focalPoint, cam.position);
+    const dist = Math.hypot(...forward);
+    const right = unit(cross(unit(forward), cam.viewUp));
+    const height = canvas.getBoundingClientRect().height;
+    const perPixel = cam.parallelProjection
+      ? 2 * cam.parallelScale / height
+      : 2 * dist * Math.tan(cam.viewAngle * Math.PI / 360) / height;
+    const move = right.map((v) => v * perPixel * delta / 2);
+    const shift = (p) => p.map((v, i) => v + move[i]);
+    cam.position = shift(cam.position);
+    cam.focalPoint = shift(cam.focalPoint);
+    if (cam.centerOfRotation) cam.centerOfRotation = shift(cam.centerOfRotation);
+    view.setCamera(cam);
+  };
   const apply = async (w) => {
     const t = window.trame;
     const view = t && t.refs && t.refs.view;
-    const img = await freeze(view);
-    if (t && t.state) t.state.set("drawer_width", Math.round(w));
+    const drawer = document.querySelector(".v-navigation-drawer");
+    const target = Math.round(w);
+    const delta = drawer ? target - drawer.getBoundingClientRect().width : 0;
+    if (!t || !t.state || !delta) return;
+    const img = await freeze(view, delta);
+    keepInPlace(view, delta);
+    t.state.set("drawer_width", target);
     if (!img) return;
     // The view watches its own size and draws again right after; then drop the snapshot.
     setTimeout(() => { URL.revokeObjectURL(img.src); img.remove(); }, 400);
