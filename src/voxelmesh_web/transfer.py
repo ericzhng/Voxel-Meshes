@@ -32,7 +32,7 @@ _log = logging.getLogger(__name__)
 
 _BLOCK = 1 << 20
 _MODEL_SUFFIXES = (".step", ".stp", ".iges", ".igs", ".brep", ".stl", ".obj", ".3mf")
-_DOWNLOADS = {"mesh.cgns": ".cgns", "mesh.h5": ".h5"}
+_DOWNLOADS = {"mesh.cgns": ".cgns", "mesh.h5": ".h5", "mesh.npz": ".npz"}
 
 
 def _new_file(folder: Path, suffix: str) -> Path:
@@ -82,7 +82,7 @@ class Transfer:
         state["transfer_token"] = self.token
 
     def routes(self) -> list[web.RouteDef]:
-        """``POST files/model`` and ``GET files/mesh.cgns`` or ``files/mesh.h5``."""
+        """``POST files/model`` and ``GET files/mesh.cgns``, ``.h5`` or ``.npz``."""
         return [web.post("/files/model", self.upload), web.get("/files/{name}", self.download)]
 
     def _check(self, request: web.Request) -> None:

@@ -18,6 +18,7 @@ ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf"
 # Addresses relative to the page, so that they work behind a proxy.
 DOWNLOAD_CGNS = "`files/mesh.cgns?token=${transfer_token}`"
 DOWNLOAD_H5 = "`files/mesh.h5?token=${transfer_token}`"
+DOWNLOAD_MESH = "`files/mesh.${export_format}?token=${transfer_token}`"  # the chosen format
 DOWNLOAD_PROJECT = "utils.download('project.yaml', trigger('download_project'), 'text/yaml')"
 # The browser reports its camera, so that a project reopens with the same view.
 CAMERA = "(trame.refs.view ? trame.refs.view.getCamera() : null)"
@@ -129,8 +130,14 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
                     classes="mr-2",
                 )
             with v3.VList(density="compact"):
-                v3.VListItem(title="Mesh (CGNS)", href=(DOWNLOAD_CGNS,), download="mesh.cgns")
-                v3.VListItem(title="Mesh, compact (HDF5)", href=(DOWNLOAD_H5,), download="mesh.h5")
+                v3.VListItem(
+                    title="Mesh (CGNS)", href=(DOWNLOAD_CGNS,), raw_attrs=['download="mesh.cgns"']
+                )
+                v3.VListItem(
+                    title="Mesh, compact (HDF5)",
+                    href=(DOWNLOAD_H5,),
+                    raw_attrs=['download="mesh.h5"'],
+                )
                 v3.VListItem(title="Project settings (YAML)", click=DOWNLOAD_PROJECT)
                 v3.VListItem(
                     title="Save mesh on this computer...",

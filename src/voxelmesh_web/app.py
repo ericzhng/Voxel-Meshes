@@ -334,7 +334,10 @@ def create_server(
 
     transfer = Transfer(session, state)
     server.enable_module(
-        {"serve": {"voxelmesh_static": str(_STATIC)}, "scripts": ["voxelmesh_static/upload.js"]}
+        {
+            "serve": {"voxelmesh_static": str(_STATIC)},
+            "scripts": ["voxelmesh_static/upload.js", "voxelmesh_static/copy.js"],
+        }
     )
     ctrl.on_server_bind.add(lambda bound: bound.app.add_routes(transfer.routes()))
     server.trigger("project_new")(project_new)
@@ -467,6 +470,12 @@ def create_server(
     def on_region_ends(**_: Any) -> None:
         if state.node == "segments":
             session.guard(session.redraw)  # the region of the form is highlighted
+
+    @state.change("export_format")
+    def on_export_format(export_format: str, **_: Any) -> None:
+        examples = state.read_examples[export_format]
+        if state.read_language not in examples:
+            state.read_language = next(iter(examples))
 
     @state.change("set_kind")
     def on_set_kind(set_kind: str, **_: Any) -> None:

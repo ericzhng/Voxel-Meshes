@@ -84,6 +84,7 @@ def default_state() -> dict[str, Any]:
         "ghost_layers": 0,
         "auto_patches": False,
         "compress": False,  # gzip in the CGNS file
+        "distances": False,  # to the true surface, in a compact file
         "sets": [],
         "materials": [],  # as in the job; empty = one material per body
     }
@@ -662,6 +663,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
                 "ghost_layers": int(state["ghost_layers"] or 0),
                 "auto_patches": bool(state["auto_patches"]),
                 "compression": "gzip" if state["compress"] else "none",
+                "distances": bool(state["distances"]),
             },
         }
     )
@@ -728,6 +730,7 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         layout=data["output"]["layout"],
         ghost_layers=data["output"]["ghost_layers"],
         auto_patches=data["output"]["auto_patches"],
+        distances=data["output"]["distances"],
         compress=data["output"]["compression"] == "gzip",
         refinement=refinement_to_mm(grid["refinement"]),
         sets=[{**s, "count": 0} for s in sets_to_mm(data["sets"])],

@@ -18,7 +18,7 @@ from trame.widgets import vuetify3 as v3
 from voxelmesh_web.controller import DRAWER_WIDTH
 from voxelmesh_web.render import LINE_COLORS, REFERENCE_COLORS
 from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_LINE_ITEMS, REFERENCE_TILT_ITEMS
-from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_H5, DOWNLOAD_PROJECT
+from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_MESH, DOWNLOAD_PROJECT
 
 _DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
 _AXES = ("e1", "e2", "e3")
@@ -68,11 +68,15 @@ def _button(label: str, click: Any, primary: bool = False, **extra: Any) -> None
 
 
 def _link(label: str, address: str, file_name: str, **extra: Any) -> None:
-    """A button that downloads what is at ``address``, a page expression."""
+    """A button that downloads what is at ``address``; both are page expressions.
+
+    The ``download`` attribute keeps the page where it is when the server refuses: without it
+    the browser would show the error instead of the app. trame drops it unless passed raw.
+    """
     v3.VBtn(
         label,
         href=(address,),
-        download=file_name,
+        raw_attrs=[f':download="{file_name}"'],
         size="small",
         variant="tonal",
         classes="mr-2 mb-2",
@@ -856,19 +860,58 @@ def _sets_panel(actions: dict[str, Callable[..., Any]]) -> None:
         )
 
 
+def _how_to_read() -> None:
+    """An example of reading the chosen format, with a button that copies it."""
+    with (
+        v3.VExpansionPanels(variant="accordion", flat=True, classes="mt-1 mb-2 border rounded"),
+        v3.VExpansionPanel(),
+    ):
+        v3.VExpansionPanelTitle("How to read this file")
+        with v3.VExpansionPanelText():
+            _choose("read_language", "With", "Object.keys(read_examples[export_format])")
+            html.Pre(
+                "{{ read_examples[export_format][read_language] }}",
+                id="vm-snippet",
+                classes="my-2 pa-2 bg-grey-lighten-4 rounded",
+                style="overflow-x:auto;font-size:11px;line-height:1.5",
+            )
+            v3.VBtn(
+                "Copy",
+                size="small",
+                variant="tonal",
+                prepend_icon="mdi-content-copy",
+                classes="vm-copy-vm-snippet",
+            )
+
+
 def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _select(
-        "layout",
-        "CGNS layout",
-        _options(("Structured", "structured"), ("Unstructured", "unstructured"), ("Both", "both")),
+        "export_format",
+        "File format",
+        _options(
+            ("CGNS: ParaView and mesh tools", "cgns"),
+            ("HDF5 arrays: your own solver", "h5"),
+            ("NumPy archive (.npz)", "npz"),
+        ),
     )
-    _field("ghost_layers", "Ghost layers", type="number")
-    _check("compress", "Compress (smaller file, slower to open in ParaView)")
+    with html.Div(v_if="export_format === 'cgns'"):
+        _select(
+            "layout",
+            "CGNS layout",
+            _options(
+                ("Structured", "structured"), ("Unstructured", "unstructured"), ("Both", "both")
+            ),
+        )
+        _field("ghost_layers", "Ghost layers", type="number")
+        _check("compress", "Compress (smaller file, slower to open in ParaView)")
+    with html.Div(v_else=True):
+        _check("distances", "Add distances to the true surface")
+        _note("For second-order boundary conditions in finite differences.")
     _heading("Download")
-    _note("{{ size_note }}", v_if="size_note")
-    _link("Mesh (CGNS)", DOWNLOAD_CGNS, "mesh.cgns", disabled=("!stats.length",))
-    _link("Mesh, compact (.h5)", DOWNLOAD_H5, "mesh.h5", disabled=("!stats.length",))
+    _note("{{ size_note }}", v_if="size_note && export_format === 'cgns'")
+    _link("Download mesh", DOWNLOAD_MESH, "'mesh.' + export_format", disabled=("!stats.length",))
     _button("Project settings", DOWNLOAD_PROJECT, disabled=("!stats.length",))
+    _how_to_read()
     with html.Div(v_if="!hosted"):
         _heading("Save on this computer")
         _field("save_path", "Mesh file")

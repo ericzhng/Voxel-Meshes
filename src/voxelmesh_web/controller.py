@@ -41,6 +41,7 @@ from voxelmesh_web.render import (
     reference_grid,
     set_color,
 )
+from voxelmesh_web.snippets import READ_EXAMPLES
 from voxelmesh_web.state import (
     FORMULA_KEYS,
     REFERENCE_KEYS,
@@ -272,6 +273,9 @@ def view_state() -> dict[str, Any]:
         "set_kind": "face",
         **form_state(),
         "save_path": "results/mesh.cgns",
+        "export_format": "cgns",  # of the download: "cgns", "h5" or "npz"
+        "read_language": next(iter(READ_EXAMPLES["cgns"])),
+        "read_examples": READ_EXAMPLES,
         "project_name": "",
         "unsaved": False,
         "project_list": [],

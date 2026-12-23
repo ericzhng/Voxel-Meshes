@@ -91,6 +91,13 @@ def test_upload_mesh_download(tmp_path: Path) -> None:
             (tmp_path / name).write_bytes(await got.read())
         assert int(api.read_fields(tmp_path / "mesh.h5")["cell/mask"].sum()) == 24
         assert api.read_cgns(tmp_path / "mesh.cgns").zones
+        assert "distance/cell" not in api.read_fields(tmp_path / "mesh.h5")
+        # Chosen after meshing, the distances are still written.
+        session.state["distances"] = True
+        got = await client.get("/files/mesh.npz", params=query)
+        assert got.status == 200
+        (tmp_path / "mesh.npz").write_bytes(await got.read())
+        assert "distance/cell" in api.read_fields(tmp_path / "mesh.npz")
         # Nothing is left behind; the server tidies up just after the last byte is sent.
         for _ in range(100):
             left = [p.name for p in session.upload_dir.iterdir()]
