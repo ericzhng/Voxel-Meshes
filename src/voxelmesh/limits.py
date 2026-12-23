@@ -18,7 +18,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 from pathlib import Path
 
-MAX_CELLS = 20_000_000  # cells of the grid box
+MAX_CELLS = 140_000_000  # cells of the grid box; 512^3 fits
 MAX_SAMPLES_PER_AXIS = 16  # rays per cell and cross axis
 MAX_IMPLICIT_RESOLUTION = 4000  # samples along the longer window side
 MAX_GHOST_LAYERS = 16
