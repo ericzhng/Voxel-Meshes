@@ -216,6 +216,7 @@ def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) ->
     index = tuple(cells.T)
     data.cell_data["fraction"] = mesh.fraction[index]
     data.cell_data["pinch"] = mesh.pinch_filled[index].astype(np.uint8)
+    data.cell_data["thin"] = api.thin_cells(mesh.cell_mask)[index].astype(np.uint8)
     return data
 
 
@@ -688,6 +689,7 @@ class Scene:
         clip: tuple[int, float] | None = None,
         pinch: bool = True,
         mode: str = "edges",
+        thin: bool = False,
     ) -> None:
         """Voxels coloured by inside fraction, in one of ParaView's representations.
 
@@ -698,6 +700,7 @@ class Scene:
             mode: One of :data:`MESH_MODES`. ``"volume"`` shows the body translucent, so
                 that the inside fraction can be read through it (the browser view cannot
                 volume-render a non-uniform grid).
+            thin: Outline cells in runs shorter than three.
         """
         if not mesh.n_cells:
             return
@@ -736,10 +739,14 @@ class Scene:
                 self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
         else:
             self._put(name, data, show_edges=True, **scalar, **light)
-        filled = np.asarray(data.cell_data["pinch"], dtype=bool)
-        if pinch and filled.any():
-            marked = pv.PolyData.from_regular_faces(data.points, data.regular_faces[filled])
-            self._put("pinch", marked, color="red", style="wireframe", line_width=4)
+        for name, flag, shown, color in (
+            ("pinch", "pinch", pinch, "red"),
+            ("thin", "thin", thin, "orange"),
+        ):
+            found = np.asarray(data.cell_data[flag], dtype=bool)
+            if shown and found.any():
+                marked = pv.PolyData.from_regular_faces(data.points, data.regular_faces[found])
+                self._put(name, marked, color=color, style="wireframe", line_width=4)
 
     def show_sets(
         self,

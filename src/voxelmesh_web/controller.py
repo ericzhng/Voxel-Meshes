@@ -87,6 +87,7 @@ VIEW_KEYS = (
     "geom_mode",
     "mesh_mode",
     "show_pinch",
+    "show_thin",
     "show_grid",
     "show_bbox",
     "show_reference",
@@ -206,6 +207,8 @@ def view_state() -> dict[str, Any]:
         "geom_mode": "surface",
         "mesh_mode": "edges",
         "show_pinch": True,
+        "show_thin": False,  # outline the cells in runs shorter than three
+        "suggested_h": "",  # mm; a size that puts the flat faces on grid lines
         "show_grid": False,
         "show_bbox": False,
         "show_reference": True,
@@ -332,7 +335,11 @@ class Controller:
             if self.state["clip_enabled"] and mesh.dimension == 3:
                 clip = (int(self.state["clip_axis"]), float(self.state["clip_position"]))
             self.scene.show_mesh(
-                mesh, clip, bool(self.state["show_pinch"]), str(self.state["mesh_mode"])
+                mesh,
+                clip,
+                bool(self.state["show_pinch"]),
+                str(self.state["mesh_mode"]),
+                thin=bool(self.state["show_thin"]),
             )
             self.scene.show_sets(mesh, self.result.sets, clip)
         if mesh is not None:
@@ -743,6 +750,22 @@ class Controller:
         if grid.n_cells > api.CELL_BUDGET:
             text += f" (above the budget of {api.CELL_BUDGET:,})"
         self.state["estimate"] = text
+        self._suggest(job)
+
+    def _suggest(self, job: api.MeshJob) -> None:
+        """Offer a cell size that puts the flat faces on grid lines, in exact spacing."""
+        assert self.geometry is not None
+        size = api.suggest_size(job, self.geometry) if job.grid.spacing == "exact" else None
+        text = "" if size is None else to_mm(size)
+        current = job.grid.h
+        if size is not None and current is not None and abs(current - size) <= 1e-9 * size:
+            text = ""  # already in use
+        self.state["suggested_h"] = text
+
+    def use_suggested_size(self) -> None:
+        """Take the suggested cell size."""
+        if self.state["suggested_h"]:
+            self.state["h"], self.state["n"] = self.state["suggested_h"], ""
 
     def _lines(self, job: api.MeshJob, frame: api.Frame) -> list[tuple[list[float], list[float]]]:
         """Per axis: the lines the user fixed and those found on the model, both in m."""
@@ -750,7 +773,7 @@ class Controller:
         local = frame.to_local(self.geometry.vertices)
         found = (
             api.snap_coordinates(self.geometry, local)
-            if job.grid.auto_snap
+            if job.grid.auto_snap and job.grid.spacing == "fitted"
             else [[] for _ in range(frame.dimension)]
         )
         return [

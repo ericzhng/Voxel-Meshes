@@ -69,6 +69,8 @@ def default_state() -> dict[str, Any]:
         "h": "",
         "n": "40",
         "auto_snap": True,
+        "spacing": "fitted",  # or "exact": equal cells, the grid reaching past the model
+        "multiple_of": "",  # exact spacing: round cell counts up to a multiple
         "bp_e1": "",
         "bp_e2": "",
         "bp_e3": "",
@@ -620,6 +622,10 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
             "h": None if _optional(state["h"]) is None else to_metres(state["h"]),
             "n": None if _optional(state["h"]) else _optional(state["n"]),
             "auto_snap": bool(state["auto_snap"]),
+            "spacing": state["spacing"],
+            "multiple_of": int(state["multiple_of"])
+            if state["spacing"] == "exact" and _optional(state["multiple_of"])
+            else None,
             "breakpoints": {a: v for a, v in breakpoints.items() if v},
             "axes": axes,
             "refinement": [_zone_lengths(_compact(z), to_metres) for z in state["refinement"]],
@@ -709,6 +715,8 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         h="" if grid["h"] is None else to_mm(grid["h"]),
         n="" if grid["n"] is None else str(grid["n"]),
         auto_snap=grid["auto_snap"],
+        spacing=grid["spacing"],
+        multiple_of="" if grid["multiple_of"] is None else str(grid["multiple_of"]),
         threshold=voxel["threshold"],
         samples=voxel["samples_per_axis"],
         pinch=voxel["pinch"],

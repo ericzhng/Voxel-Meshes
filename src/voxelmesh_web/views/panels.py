@@ -51,8 +51,8 @@ def _select(key: str, label: str, items: list[Any], **extra: Any) -> None:
     )
 
 
-def _check(key: str, label: str) -> None:
-    v3.VCheckbox(v_model=(key,), label=label, density="compact", hide_details=True)
+def _check(key: str, label: str, **extra: Any) -> None:
+    v3.VCheckbox(v_model=(key,), label=label, density="compact", hide_details=True, **extra)
 
 
 def _button(label: str, click: Any, primary: bool = False, **extra: Any) -> None:
@@ -102,9 +102,9 @@ def _cell(**extra: Any) -> Iterator[None]:
 
 
 @contextmanager
-def _section(value: str, title: str, summary: str = "") -> Iterator[None]:
+def _section(value: str, title: str, summary: str = "", **extra: Any) -> Iterator[None]:
     """A foldable part of a form; ``summary`` is a JavaScript expression shown when folded."""
-    with v3.VExpansionPanel(value=value):
+    with v3.VExpansionPanel(value=value, **extra):
         with v3.VExpansionPanelTitle(classes="px-3 py-2", style="min-height:40px"):
             html.Span(title, classes="text-body-2 font-weight-medium")
             v3.VSpacer()
@@ -503,12 +503,31 @@ def _fixed_lines(actions: dict[str, Callable[..., Any]]) -> None:
 
 
 def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
+    _select(
+        "spacing",
+        "Cells",
+        _options(("Fit to the model", "fitted"), ("Exactly equal", "exact")),
+    )
     with _row():
         with _cell():
             _field("h", "Cell size", suffix="mm")
         with _cell():
             _field("n", "or cell count", title="Cells along the longest side, if no size is given")
-    _check("auto_snap", "Align grid lines with flat CAD faces")
+    _check("auto_snap", "Align grid lines with flat CAD faces", v_if="spacing !== 'exact'")
+    with html.Div(v_if="spacing === 'exact'"):
+        _note("Every cell has this size; the grid reaches past the model to whole cells.")
+        _field(
+            "multiple_of",
+            "Cell counts as multiples of",
+            "For example 8 for multigrid; empty for any",
+            type="number",
+        )
+        _button(
+            "Use {{ suggested_h }} mm",
+            actions["use_suggested"],
+            v_if="suggested_h",
+            title="Puts every flat face on a grid line",
+        )
     with v3.VExpansionPanels(
         v_model=("grid_section",), variant="accordion", flat=True, classes="mt-2 border rounded"
     ):
@@ -519,9 +538,7 @@ def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 classes="text-caption text-warning mb-1",
             )
             html.Div(v_html=("plot_svg",))
-        with (
-            _section("lines", "Fixed planes and lines", _FIXED_COUNT),
-        ):
+        with _section("lines", "Fixed planes and lines", _FIXED_COUNT, v_if="spacing !== 'exact'"):
             _fixed_lines(actions)
 
 
@@ -625,6 +642,7 @@ def _apply_panel(actions: dict[str, Callable[..., Any]]) -> None:
 def _result_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note("Generate a mesh to see its statistics.", v_if="!stats.length")
     _check("show_pinch", "Highlight gap-filled cells")
+    _check("show_thin", "Highlight walls under 3 cells thick")
     with (
         v3.VTable(density="compact", v_if="stats.length", classes="mt-2"),
         html.Tbody(),
