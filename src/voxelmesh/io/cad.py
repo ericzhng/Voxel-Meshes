@@ -180,9 +180,10 @@ def read_cad(
         chord_tolerance: Maximum chord error (m); default ``1e-3`` of the model radius.
 
     Returns:
-        The surface in metres, tagged with CAD face ids, with the exact CAD volume. Faces shared
-        by two solids are not part of the surface; with several solids each is also given
-        separately, closed by its shared faces.
+        The surface in metres, tagged with CAD face ids, with the exact CAD volume. With several
+        solids each is also given separately, as a closed surface. A face that the file shares
+        between two solids is not part of the whole surface; many STEP files hold one copy of
+        such a face per solid instead, and both copies then stay.
 
     Raises:
         ValueError: If the file cannot be read or has no surfaces.
