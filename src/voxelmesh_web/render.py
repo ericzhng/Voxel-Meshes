@@ -9,7 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -29,7 +29,17 @@ _FEATURE_ANGLE = 30.0  # degrees, ParaView's default
 # ParaView's representation menu, in its order (alphabetical by label).
 GEOMETRY_MODES = ("feature", "points", "surface", "edges", "wire")
 MESH_MODES = ("feature", "points", "surface", "edges", "volume", "wire")
-_SET_COLORS = ("orange", "magenta", "cyan", "yellow", "lime", "red", "blue", "brown")
+# Of sets and materials. Hex, so that the page and the view show the same colour.
+_SET_COLORS = (
+    "#ff9800",  # orange
+    "#d500f9",  # magenta
+    "#00bcd4",  # cyan
+    "#fdd835",  # yellow
+    "#8bc34a",  # lime
+    "#e53935",  # red
+    "#1e88e5",  # blue
+    "#795548",  # brown
+)
 # name -> (direction towards the eye, up), both in frame coordinates (e1, e2, e3).
 VIEWS = {
     name: (np.array(eye, dtype=float), np.array(up, dtype=float))
@@ -187,6 +197,23 @@ def feature_lines(data: pv.PolyData) -> pv.PolyData:
     )
 
 
+def outline_lines(geometry: api.TriSurface) -> pv.PolyData:
+    """CAD edges of a model; of each body on its own where it has several.
+
+    Two bodies that touch often have their own copy of the face between them, tessellated
+    differently; taken together those copies would show as stray edges.
+    """
+    if not geometry.solids:
+        return feature_lines(geometry_data(geometry))
+    parts = [
+        feature_lines(pv.PolyData.from_regular_faces(geometry.vertices, s.triangles))
+        for s in geometry.solids
+    ]
+    lines = pv.merge([p for p in parts if p.n_cells]) if any(p.n_cells for p in parts) else parts[0]
+    lines.clear_data()
+    return lines
+
+
 def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) -> pv.PolyData:
     """Visible quads of the kept cells with ``fraction`` and ``pinch`` cell arrays.
 
@@ -217,7 +244,14 @@ def voxel_surface(mesh: api.VoxelMesh, mask: NDArray[np.bool_] | None = None) ->
     data.cell_data["fraction"] = mesh.fraction[index]
     data.cell_data["pinch"] = mesh.pinch_filled[index].astype(np.uint8)
     data.cell_data["thin"] = api.thin_cells(mesh.cell_mask)[index].astype(np.uint8)
+    if mesh.material is not None:
+        data.cell_data["material"] = mesh.material[index]
     return data
+
+
+def _rgb(colors: Sequence[str]) -> NDArray[np.uint8]:
+    """Colour names as rows of 8-bit red, green and blue."""
+    return np.array([pv.Color(c).int_rgb for c in colors], dtype=np.uint8)
 
 
 def _visible(
@@ -403,7 +437,7 @@ class Scene:
         held.copy_from(data)
         if "scalars" in style:
             held.set_active_scalars(style["scalars"])
-            if "clim" not in style:
+            if "clim" not in style and not style.get("rgb"):
                 actor.mapper.scalar_range = held.get_data_range(style["scalars"])
         actor.mapper.update()
         actor.visibility = True
@@ -429,7 +463,7 @@ class Scene:
         if overlay:
             # The CAD edges only; a flat region already is its outline.
             data = geometry_data(geometry)
-            edges = feature_lines(data) if isinstance(geometry, api.TriSurface) else data
+            edges = outline_lines(geometry) if isinstance(geometry, api.TriSurface) else data
             if edges.n_cells:
                 self._put("outline", edges, color="gray", line_width=2, opacity=0.6, lighting=False)
             else:  # a smooth closed body such as a sphere has none: show its triangles faintly
@@ -462,7 +496,7 @@ class Scene:
         elif mode == "edges":
             self._put(name, data, color=_SURFACE_COLOR, show_edges=True, edge_color=_EDGE_COLOR)
         elif mode == "feature":
-            lines = feature_lines(data)
+            lines = outline_lines(surface)
             if lines.n_cells:  # a smooth closed body has none
                 self._put(name, lines, color=_EDGE_COLOR, line_width=2, lighting=False)
         else:
@@ -683,6 +717,22 @@ class Scene:
             lighting=False,
         )
 
+    def show_solids(self, surface: api.TriSurface, colors: Sequence[str]) -> None:
+        """The bodies of a model, translucent, each in its colour.
+
+        Args:
+            surface: A surface with solids.
+            colors: Colour name of each solid.
+        """
+        counts = [len(s.triangles) for s in surface.solids]
+        triangles = np.concatenate([s.triangles for s in surface.solids])
+        data = pv.PolyData.from_regular_faces(surface.vertices, triangles)
+        data.cell_data["rgb"] = np.repeat(_rgb(colors), counts, axis=0)
+        lines = outline_lines(surface)
+        self._put("solids", data, scalars="rgb", rgb=True, opacity=0.5, ambient=0.45, diffuse=0.65)
+        if lines.n_cells:
+            self._put("solid_edges", lines, color=_EDGE_COLOR, line_width=2, lighting=False)
+
     def show_mesh(
         self,
         mesh: api.VoxelMesh,
@@ -690,6 +740,7 @@ class Scene:
         pinch: bool = True,
         mode: str = "edges",
         thin: bool = False,
+        colors: Sequence[str] | None = None,
     ) -> None:
         """Voxels coloured by inside fraction, in one of ParaView's representations.
 
@@ -701,6 +752,7 @@ class Scene:
                 that the inside fraction can be read through it (the browser view cannot
                 volume-render a non-uniform grid).
             thin: Outline cells in runs shorter than three.
+            colors: Colour name per material, to colour a mesh with materials by them.
         """
         if not mesh.n_cells:
             return
@@ -720,9 +772,15 @@ class Scene:
             "cmap": "viridis",
             "show_scalar_bar": False,
         }
+        suffix = ""
+        if colors and mesh.material is not None:
+            numbers = np.asarray(data.cell_data["material"]) - 1
+            data.cell_data["rgb"] = _rgb(colors)[numbers]
+            scalar = {"scalars": "rgb", "rgb": True}
+            suffix = "_material"
         # The browser view has a single headlight: keep slanted faces bright.
         light = {"ambient": 0.45, "diffuse": 0.65}
-        name = "mesh" if mode == "edges" else f"mesh_{mode}"
+        name = ("mesh" if mode == "edges" else f"mesh_{mode}") + suffix
         if mode == "points":
             self._put(
                 name, data, style="points", point_size=5, render_points_as_spheres=True, **scalar

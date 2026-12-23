@@ -85,6 +85,7 @@ def default_state() -> dict[str, Any]:
         "auto_patches": False,
         "compress": False,  # gzip in the CGNS file
         "sets": [],
+        "materials": [],  # as in the job; empty = one material per body
     }
 
 
@@ -647,6 +648,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
                 "pinch": state["pinch"],
                 "min_component_cells": int(state["min_component"] or 0),
             },
+            "materials": [dict(m) for m in state["materials"]],
             "sets": [
                 {
                     "name": s["name"],
@@ -727,6 +729,7 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
         compress=data["output"]["compression"] == "gzip",
         refinement=refinement_to_mm(grid["refinement"]),
         sets=[{**s, "count": 0} for s in sets_to_mm(data["sets"])],
+        materials=data["materials"],
     )
     state["model_dim"] = 3 if source["dimension"] == 3 or source["slice"] else 2
     if source["implicit"]:

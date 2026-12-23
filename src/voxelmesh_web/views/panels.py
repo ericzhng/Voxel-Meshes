@@ -366,6 +366,23 @@ def _reference_key() -> None:
     )
 
 
+def _materials_panel(actions: dict[str, Callable[..., Any]]) -> None:
+    _note(
+        "Each body gets a material number in the mesh. Give bodies the same name to make them "
+        "one material. Where bodies overlap, the smaller one keeps the space."
+    )
+    with html.Div(v_for="(s, i) in solid_rows", key="s.id", classes="d-flex align-center mb-3"):
+        v3.VIcon("mdi-square", color=("s.color",), classes="mr-2")
+        v3.VTextField(
+            model_value=("s.material",),
+            label=("'Material of ' + s.solid",),
+            change=(actions["set_material"], "[i, $event.target.value]"),
+            density="compact",
+            variant="outlined",
+            hide_details=True,
+        )
+
+
 def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note(
         "The reference gives the direction of the voxel mesh. The model is not turned; the grid "
@@ -641,6 +658,12 @@ def _apply_panel(actions: dict[str, Callable[..., Any]]) -> None:
 
 def _result_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note("Generate a mesh to see its statistics.", v_if="!stats.length")
+    _select(
+        "color_by",
+        "Colour the mesh by",
+        _options(("Material", "material"), ("Inside fraction", "fraction")),
+        v_if="solid_rows.length",
+    )
     _check("show_pinch", "Highlight gap-filled cells")
     _check("show_thin", "Highlight walls under 3 cells thick")
     with (
@@ -677,6 +700,8 @@ def _sets_panel(actions: dict[str, Callable[..., Any]]) -> None:
             ("Inside a sphere", "sphere"),
             ("One side of a plane", "half_space"),
             ("On CAD faces", "cad_faces"),
+            ("Cells of a material", "material"),
+            ("Nodes where materials meet", "interface"),
             ("Edges or nodes of a set", "from"),
             ("Between two sets", "between"),
             ("Union of sets", "union"),
@@ -687,7 +712,7 @@ def _sets_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _field(
         "set_value",
         "Value",
-        "For example +e3, e1_min or [1, 2]; boxes, spheres and points are in mm",
+        "For example +e3, e1_min, [1, 2] or a material name; boxes, spheres and points are in mm",
     )
     _button("Create from rule", actions["add_rule"])
     _check("auto_patches", "One patch per CAD face")
@@ -729,13 +754,14 @@ def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _button("Read settings", actions["open_project"])
 
 
-def _leaf(title: str, node: str, icon: str, done: str = "") -> None:
+def _leaf(title: str, node: str, icon: str, done: str = "", **extra: Any) -> None:
     with v3.VListItem(
         title=title,
         prepend_icon=icon,
         click=f"node = '{node}'",
         active=(f"node === '{node}'",),
         color="primary",
+        **extra,
     ):
         if done:
             with v3.Template(v_slot_append=True):
@@ -818,6 +844,7 @@ def _tree(actions: dict[str, Callable[..., Any]]) -> None:
         v_model_opened=("tree_open",), density="compact", nav=True, classes="vm-tree py-1"
     ):
         _leaf("Geometry", "geometry", "mdi-file-import-outline", done="model_info")
+        _leaf("Materials", "materials", "mdi-palette-outline", v_if="solid_rows.length")
         _leaf("Reference plane", "frame", "mdi-vector-line")
         with _branch("Grid", "grid", "mdi-grid"):
             with _branch("Segments", "segments", "mdi-format-line-spacing"):
@@ -949,6 +976,7 @@ def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
     """
     forms = (
         ("geometry", "Geometry", _import_panel),
+        ("materials", "Materials", _materials_panel),
         ("frame", "Reference plane", _frame_panel),
         ("grid", "Grid", _grid_panel),
         ("segments", "Segments", _segment_panel),

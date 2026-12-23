@@ -88,6 +88,7 @@ VIEW_KEYS = (
     "mesh_mode",
     "show_pinch",
     "show_thin",
+    "color_by",
     "show_grid",
     "show_bbox",
     "show_reference",
@@ -116,6 +117,14 @@ def statistics_rows(statistics: dict[str, Any], dimension: int) -> list[dict[str
     """
     rows = []
     for key, value in statistics.items():
+        if key == "materials":
+            for row in value:
+                size = f"{row['volume'] / 1e-3**dimension:.5g} mm^{dimension}"
+                text = f"{row['cells']:,} cells, {size}"
+                if "volume_error_percent" in row:
+                    text += f", {round(row['volume_error_percent'], 2) + 0.0:+.3g} %"
+                rows.append({"name": f"material {row['name']}", "value": text})
+            continue
         name = key.replace("_", " ")
         if key in _STAT_UNITS:
             power = _STAT_UNITS[key][0] or dimension
@@ -133,6 +142,25 @@ def statistics_rows(statistics: dict[str, Any], dimension: int) -> list[dict[str
             value = ", ".join(f"{k}: {v}" for k, v in value.items())
         rows.append({"name": name, "value": str(value)})
     return rows
+
+
+def _renamed_material(select: Any, old: str, new: str) -> Any:
+    """Copy of a set rule with a material name replaced, in nested rules too."""
+    if isinstance(select, dict):
+        out = {}
+        for key, value in select.items():
+            if key in ("material", "interface"):
+                if isinstance(value, list):
+                    value = [new if v == old else v for v in value]
+                elif value == old:
+                    value = new
+            else:
+                value = _renamed_material(value, old, new)
+            out[key] = value
+        return out
+    if isinstance(select, list):
+        return [_renamed_material(v, old, new) for v in select]
+    return select
 
 
 def _hole_around(
@@ -209,6 +237,9 @@ def view_state() -> dict[str, Any]:
         "show_pinch": True,
         "show_thin": False,  # outline the cells in runs shorter than three
         "suggested_h": "",  # mm; a size that puts the flat faces on grid lines
+        "solid_rows": [],  # the bodies of a model with several, and their materials
+        "material_legend": [],  # name and colour of each material
+        "color_by": "material",  # of the mesh, where it has materials
         "show_grid": False,
         "show_bbox": False,
         "show_reference": True,
@@ -291,7 +322,11 @@ class Controller:
         mesh = self.result.mesh if self.result and self.state["node"] in MESH_NODES else None
         self.state["mesh_view"] = mesh is not None
         if self.geometry is not None:
-            if mesh is None or self.state["show_overlay"]:
+            colors = [str(row["color"]) for row in self.state["solid_rows"]]
+            if mesh is None and self.state["node"] == "materials" and colors:
+                assert isinstance(self.geometry, api.TriSurface)
+                self.scene.show_solids(self.geometry, colors)
+            elif mesh is None or self.state["show_overlay"]:
                 self.scene.show_geometry(
                     self.geometry,
                     overlay=mesh is not None,
@@ -340,6 +375,9 @@ class Controller:
                 bool(self.state["show_pinch"]),
                 str(self.state["mesh_mode"]),
                 thin=bool(self.state["show_thin"]),
+                colors=[set_color(i) for i in range(len(mesh.material_names))]
+                if self.state["color_by"] == "material"
+                else None,
             )
             self.scene.show_sets(mesh, self.result.sets, clip)
         if mesh is not None:
@@ -477,6 +515,7 @@ class Controller:
         """Store an uploaded file in the session directory and load it."""
         target = self.upload_dir / Path(name).name
         target.write_bytes(content)
+        self.state["materials"] = []  # they named the bodies of the previous file
         self.state["file_path"] = str(target)
         self.state["source"] = "file"
         tolerance = self.state["chord_tolerance"]
@@ -520,6 +559,7 @@ class Controller:
         self.state["message"] = f"Loaded {self.state['model_name']}"
         self.state["face_ids"] = [int(t) for t in np.unique(tags)]
         self.state["stats"] = []
+        self._list_solids()
         self.preview_grid()
         self.redraw(reset_camera=True)
 
@@ -982,6 +1022,61 @@ class Controller:
         self.state["node"] = "results"  # where the mesh is shown
         self.finish(result)
 
+    # -- materials -------------------------------------------------------------------------
+    def _list_solids(self) -> None:
+        """List the bodies of the model with the materials the settings give them."""
+        solids = self.geometry.solids if isinstance(self.geometry, api.TriSurface) else ()
+        names: list[str] = []
+        numbers: list[int] = []
+        if solids:
+            assert self.geometry is not None
+            try:
+                names, numbers = api.material_table(job_from_state(self.state), self.geometry)
+            except ValueError:  # the materials name bodies of another model
+                self.state["materials"] = []
+                names, numbers = api.material_table(job_from_state(self.state), self.geometry)
+        else:
+            self.state["materials"] = []
+        self.state["solid_rows"] = [
+            {"id": i + 1, "solid": solid.name, "material": names[n - 1], "color": set_color(n - 1)}
+            for i, (solid, n) in enumerate(zip(solids, numbers, strict=True))
+        ]
+        self.state["material_legend"] = [
+            {"name": name, "color": set_color(i)} for i, name in enumerate(names)
+        ]
+
+    def set_material(self, index: int, name: str) -> None:
+        """Give one body a material; bodies with the same material name form one material.
+
+        Args:
+            index: Row of ``solid_rows``.
+            name: Material name; empty gives the body its own material again.
+        """
+        rows = [dict(row) for row in self.state["solid_rows"]]
+        old = rows[index]["material"]
+        name = str(name).strip() or rows[index]["solid"]
+        if name == old:
+            return
+        rows[index]["material"] = name
+        groups: dict[str, list[int]] = {}
+        for row in rows:
+            groups.setdefault(row["material"], []).append(row["id"])
+        before = self.state["materials"], self.state["sets"]
+        self.state["materials"] = [{"name": k, "solids": v} for k, v in groups.items()]
+        if old not in groups:  # renamed: rules that select it follow
+            self.state["sets"] = [
+                {**s, "select": _renamed_material(s["select"], old, name)}
+                for s in self.state["sets"]
+            ]
+        try:
+            job_from_state(self.state)
+        except ValueError:
+            self.state["materials"], self.state["sets"] = before
+            self.state["solid_rows"] = [dict(row) for row in self.state["solid_rows"]]
+            raise
+        self._list_solids()
+        self.redraw()
+
     # -- sets ------------------------------------------------------------------------------
     def _count_sets(self) -> None:
         sizes = self.result.statistics.get("patches", {}) if self.result else {}
@@ -1289,6 +1384,8 @@ class Controller:
             "cad_faces",
             "plot_svg",
             "estimate",
+            "solid_rows",
+            "material_legend",
             "line_rows",
             "line_value",
             "segment_rows",

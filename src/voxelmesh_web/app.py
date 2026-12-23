@@ -90,6 +90,7 @@ _DISPLAY_KEYS = (
     "mesh_mode",
     "show_pinch",
     "show_thin",
+    "color_by",
     "show_grid",
     "show_bbox",
     "show_reference",
@@ -110,6 +111,7 @@ _FORM_KEYS = (
     "bp_e3",
     "segments",
     "refinement",
+    "materials",
 )
 
 
@@ -298,6 +300,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         ),
         "remove": guarded(session.remove),
         "use_suggested": guarded(session.use_suggested_size),
+        "set_material": guarded(session.set_material),
         "add_line": guarded(session.add_line),
         "remove_line": guarded(session.remove_line),
         "apply": apply,
@@ -459,7 +462,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
 
         # The reference and the fixed grid lines are each drawn in their own step only.
         changed = step(node) != step(shown_node)
-        region = "segments" in (node, shown_node)  # its region is highlighted there only
+        # The region of the segment form and the bodies of the materials form are drawn there.
+        region = bool({"segments", "materials"} & {node, shown_node})
         # Going back to a step before meshing shows the model again, and forward the mesh.
         swap = session.result is not None and (node in MESH_NODES) != (shown_node in MESH_NODES)
         if swap or region or (changed and {step(node), step(shown_node)} & {"frame", "grid"}):

@@ -679,8 +679,18 @@ def _build_legend() -> None:
     """
     # Samples of the viridis map used by the mesh, top (1) to bottom (0).
     colors = "#fde725, #5ec962, #21918c, #3b528b, #440154"
+    corner = "position:absolute;right:12px;bottom:12px;z-index:2"
+    by_material = "material_legend.length && color_by === 'material'"
     with (
-        html.Div(style="position:absolute;right:12px;bottom:12px;z-index:2", v_if="mesh_view"),
+        html.Div(style=corner, v_if=f"mesh_view && {by_material}"),
+        v3.VCard(elevation=2, classes="pa-3 text-caption", max_height=240),
+    ):
+        html.Div("Material", classes="mb-2")
+        with html.Div(v_for="m in material_legend", key="m.name", classes="d-flex align-center"):
+            v3.VIcon("mdi-square", color=("m.color",), size="small", classes="mr-1")
+            html.Span("{{ m.name }}")
+    with (
+        html.Div(style=corner, v_if=f"mesh_view && !({by_material})"),
         v3.VCard(elevation=2, classes="pa-3 text-caption"),
     ):
         html.Div("Inside fraction", classes="mb-2")
