@@ -605,7 +605,10 @@ Open items:
   `feat/hosted-fd` and pass with CI's package versions on Windows, but that branch is not pushed.
 - The hosted app has not run on a server: nothing in `deploy/` has been built or started. The
   checklist is in [HOSTING.md](HOSTING.md#check-after-installing).
-- Server memory during a very large download (500 MB, ROADMAP M15) has not been measured.
+- Tried on Windows in hosted mode behind a stand-in proxy (2026-12-23): upload, a refused typed
+  path, Cancel and an 8 million cell mesh work, and a 708 MB download raised the server's memory
+  by 66 MB (ROADMAP M15). The settings in `deploy/` were also compared with the ShinyProxy
+  documentation, and no error was found. Neither replaces a run on a server.
 - CGNS compression (`output.compression: gzip`) is off by default. `cgnscheck`, our reader and
   VTK read the files, but VTK opens a chunked file, compressed or not, 15 to 30 times more
   slowly than a contiguous one.

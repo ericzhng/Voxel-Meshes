@@ -4,7 +4,8 @@ How to run Voxel Meshes on a Linux server so that the people you invite can use 
 
 **Status:** the files in [deploy/](../deploy/) have not been run yet. CI has a job that builds
 the image and checks that it serves the page; it first runs when this code is pushed. The page
-itself was tried behind a stand-in proxy that serves it under a sub-path, as ShinyProxy does. Work through
+itself was tried behind a stand-in proxy that serves it under a sub-path, as ShinyProxy does, and
+the settings were compared with the ShinyProxy documentation. Work through
 [Check after installing](#check-after-installing) before you invite anyone.
 
 ## How it works
