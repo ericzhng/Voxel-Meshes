@@ -200,6 +200,11 @@ exactly, and the box is never padded.
   `x` / `y`, `pi`, `e`, and `sin cos tan exp log sqrt tanh sinh cosh abs min max`). No `eval`.
   This matters because the web UI accepts these strings.
 - `h(s)` is checked to be finite and `> 0` on `[0, 1]`.
+- A segment applies either by position (the k-th entry to the k-th piece between breakpoints) or,
+  with `between: [from, to]` in local coordinates, to a region. Region ends become breakpoints.
+  The distribution is designed over the whole region (`s`, `start`, `end`, `n` refer to it) and
+  shared between the pieces that other breakpoints cut it into, so adding a breakpoint does not move
+  spacing elsewhere. The web UI uses regions; the two kinds cannot be mixed on one axis.
 - Neighbouring segments are blended. When the sizes on either side of a breakpoint differ by more
   than `growth_max`, the adjacent segment's end spacing is adjusted, with a warning in strict mode.
 
@@ -394,6 +399,9 @@ grid:
         - { type: end_spacing, start: 0.1e-3, end: 0.5e-3, growth_max: 1.2 }
         - { type: uniform }
         - { type: size_function, h: "1 + 4*(s - 0.5)**2", h_ref: 0.5e-3 }
+    e1:
+      segments:             # or by region, independent of the breakpoints
+        - { between: [0.030, 0.060], h: 1e-3 }
   refinement:
     - { near: { cad_faces: [12] }, h_min: 0.1e-3, d_min: 0.5e-3, d_max: 3e-3 }
 voxelize:

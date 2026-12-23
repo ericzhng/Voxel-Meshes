@@ -120,6 +120,68 @@ def _geometric(
     return spacing.equidistribute(length, size)
 
 
+def _regions(name: str, specs: Sequence[SegmentSpec]) -> list[tuple[float, float, SegmentSpec]]:
+    """Regions of one axis as ``(from, to, spec)`` in order; empty if segments go by position."""
+    if all(s.between is None for s in specs):
+        return []
+    regions = []
+    for spec in specs:
+        if spec.between is None:
+            raise ValueError(f"axis {name}: give every segment a region (between), or none")
+        if len(spec.between) != 2 or not -math.inf < spec.between[0] < spec.between[1] < math.inf:
+            raise ValueError(f"axis {name}: between must be [from, to] with from < to")
+        regions.append((float(spec.between[0]), float(spec.between[1]), spec))
+    regions.sort(key=lambda r: r[0])
+    for (a, b, _), (c, d, _) in pairwise(regions):
+        if c < b - 1e-9 * (b - a):
+            raise ValueError(f"axis {name}: regions {a:g} to {b:g} and {c:g} to {d:g} m overlap")
+    return regions
+
+
+def _cell_shares(spans: NDArray[np.float64], total: int) -> list[int]:
+    """Split ``total`` cells over pieces in proportion to ``spans``, at least one each."""
+    if total < len(spans):
+        raise ValueError(
+            f"a region of {total} cell(s) is cut into {len(spans)} pieces by grid lines"
+        )
+    wanted = spans * (total / spans.sum())
+    counts = np.maximum(np.floor(wanted), 1).astype(np.int64)
+    while counts.sum() < total:
+        counts[np.argmax(wanted - counts)] += 1
+    while counts.sum() > total:
+        counts[np.argmax(np.where(counts > 1, counts - wanted, -np.inf))] -= 1
+    return [int(c) for c in counts]
+
+
+def _share(
+    nodes: NDArray[np.float64], cuts: NDArray[np.float64], n: int | None
+) -> list[NDArray[np.float64]]:
+    """Cut a region's node distribution at the grid lines inside it.
+
+    Args:
+        nodes: Nodes ``(m,)`` of the whole region, relative to its start (m).
+        cuts: Grid lines ``(k + 1,)`` from 0 to the region's length (m).
+        n: Fixed cell count of the region.
+
+    Returns:
+        Per piece, its nodes relative to its start. Without ``n``, no cell is larger than the
+        region's distribution has there.
+    """
+    index = np.arange(len(nodes), dtype=np.float64)
+    at = np.interp(cuts, nodes, index)  # each cut as a fractional cell number
+    spans = np.diff(at)
+    if n is None:
+        counts = [max(1, math.ceil(span - 1e-6)) for span in spans]
+    else:
+        counts = _cell_shares(spans, n)
+    pieces = []
+    for k, count in enumerate(counts):
+        piece = np.interp(np.linspace(at[k], at[k + 1], count + 1), index, nodes) - cuts[k]
+        piece[0], piece[-1] = 0.0, cuts[k + 1] - cuts[k]
+        pieces.append(np.asarray(piece, dtype=np.float64))
+    return pieces
+
+
 def _blend(
     pieces: list[NDArray[np.float64]],
     specs: Sequence[SegmentSpec | None],
@@ -136,12 +198,20 @@ def _blend(
             if max(a, b) <= growth * min(a, b) * (1 + 1e-6):
                 continue
             j, side = (i, 1) if a > b else (i + 1, 0)
+            target = growth * min(a, b)
+            region, other = specs[j], specs[i + 1 if a > b else i]
+            # A region keeps its spacing: coarsen the unspecified neighbour instead, if the
+            # region is no coarser than the global size.
+            kept = region is not None and region.between is not None and other is None
+            if kept and max(a, b) <= h * (1 + 1e-6):
+                j, side = (i + 1, 0) if a > b else (i, 1)
+                target = max(a, b)
             spec = specs[j]
             if spec is not None and (spec.type == "size_function" or spec.n is not None):
                 continue
             d = np.diff(pieces[j])
             ends = [float(d[0]), float(d[-1])]
-            ends[side] = growth * min(a, b)
+            ends[side] = target
             length = float(pieces[j][-1])
             # A segment given coarser cells than the global size keeps them away from the jump.
             largest = max(h, float(d.max()))
@@ -206,28 +276,53 @@ def build_grid(
                 h = lengths[axis] / axis_spec.n
         if h is None or not h > 0:
             raise ValueError(f"no positive cell size for axis {name}")
+        gap = spec.min_gap if spec.min_gap is not None else 0.1 * h
+        specs = axis_spec.segments if axis_spec is not None else []
+        regions = _regions(name, specs)
+        fixed = list(spec.breakpoints.get(name, ()))
+        # Region ends are grid lines too; a line the user placed wins over one close to it.
+        ends = [
+            v
+            for a, b, _ in regions
+            for v in (a, b)
+            if low[axis] < v < high[axis] and all(abs(v - u) >= gap for u in fixed)
+        ]
         points = merge_breakpoints(
             low[axis],
             high[axis],
-            spec.breakpoints.get(name, ()),
+            [*fixed, *ends],
             snapped[axis] if snapped is not None and spec.auto_snap else (),
-            spec.min_gap if spec.min_gap is not None else 0.1 * h,
+            gap,
         )
         n_segments = len(points) - 1
         segments: list[SegmentSpec | None] = [None] * n_segments
-        if axis_spec is not None and axis_spec.segments:
-            if len(axis_spec.segments) > n_segments:
+        middles = 0.5 * (points[:-1] + points[1:])
+        covered = []  # (first piece, one past the last, spec) of each region
+        for a, b, region in regions:
+            inside = np.flatnonzero((middles > a) & (middles < b))
+            if not inside.size:
+                _log.warning("axis %s: the region %g to %g m is outside the grid", name, a, b)
+                continue
+            first, stop = int(inside[0]), int(inside[-1]) + 1
+            segments[first:stop] = [region] * (stop - first)
+            covered.append((first, stop, region))
+        if specs and not regions:
+            if len(specs) > n_segments:
                 raise ValueError(
-                    f"axis {name} has {n_segments} segment(s), {len(axis_spec.segments)} were given"
+                    f"axis {name} has {n_segments} segment(s), {len(specs)} were given"
                 )
-            segments[: len(axis_spec.segments)] = axis_spec.segments
+            segments[: len(specs)] = specs
         # Refuse absurd axes before allocating them.
         if cell_budget is not None and lengths[axis] / h > cell_budget:
             raise ValueError(f"axis {name} alone exceeds the budget of {cell_budget} cells")
         pieces = [
-            _segment(s, float(a), float(b - a), h, zones.get(axis, ()))
+            _segment(None if regions else s, float(a), float(b - a), h, zones.get(axis, ()))
             for s, a, b in zip(segments, points[:-1], points[1:], strict=True)
         ]
+        for first, stop, region in covered:
+            start, length = float(points[first]), float(points[stop] - points[first])
+            whole = _segment(region, start, length, h, zones.get(axis, ()))
+            pieces[first:stop] = _share(whole, points[first : stop + 1] - start, region.n)
         _blend(pieces, segments, h, spec.growth_max, spec.strict)
         x = np.concatenate(
             [points[:1], *(p0 + piece[1:] for p0, piece in zip(points[:-1], pieces, strict=True))]

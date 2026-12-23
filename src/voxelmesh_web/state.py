@@ -471,6 +471,8 @@ def _segment_lengths(spec: dict[str, Any], convert: Any) -> dict[str, Any]:
     for key in keys:
         if key in out and _optional(out[key]) is not None:
             out[key] = convert(out[key])
+    if out.get("between"):
+        out["between"] = [convert(v) for v in out["between"]]
     return out
 
 

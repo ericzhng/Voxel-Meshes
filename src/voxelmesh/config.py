@@ -91,7 +91,11 @@ class FrameSpec:
 
 @dataclass
 class SegmentSpec:
-    """Node distribution of one segment between two breakpoints.
+    """Node distribution of one segment between two breakpoints, or of a region.
+
+    Without ``between``, the segments of an axis apply in order to the pieces between its
+    breakpoints. With it, the distribution belongs to that region whatever other breakpoints
+    there are. The two kinds cannot be mixed on one axis.
 
     Attributes:
         type: ``uniform``, ``end_spacing`` or ``size_function``.
@@ -102,6 +106,8 @@ class SegmentSpec:
         growth_max: Largest ratio of neighbouring cells.
         h_max: Largest cell (m) for ``end_spacing``.
         h_ref: Size (m) where ``h(s) = 1`` for ``size_function``.
+        between: Region ``[from, to]`` in local coordinates (m). Both ends become breakpoints,
+            and ``s``, ``start``, ``end`` and ``n`` refer to the whole region.
     """
 
     type: str = "uniform"
@@ -112,6 +118,7 @@ class SegmentSpec:
     growth_max: float = 1.2
     h_max: float | None = None
     h_ref: float | None = None
+    between: list[float] | None = None
 
 
 @dataclass

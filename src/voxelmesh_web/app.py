@@ -135,6 +135,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             "scale_lock": False,
             "seg_axis": "e1",
             "seg_type": "uniform",
+            "seg_region": "",
+            "seg_from": "",
+            "seg_to": "",
             "seg_n": "",
             "seg_h": "",
             "seg_start": "",
@@ -163,7 +166,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             fields.update(h=state.seg_expr, h_ref=state.seg_href)
         segment = {"axis": state.seg_axis, "type": kind}
         segment.update({k: v for k, v in fields.items() if str(v).strip()})
-        session.add_segment(segment)
+        session.add_segment(segment, state.seg_from, state.seg_to)
 
     def project_new() -> None:
         if state.busy:
@@ -332,6 +335,15 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         state.ref_line_items = REFERENCE_LINE_ITEMS[ref_plane]
         for key, value in fit_reference(ref_plane, state.ref_tilt_axis, state.ref_line).items():
             state[key] = value
+
+    @state.change("seg_region")
+    def on_region(seg_region: str, **_: Any) -> None:
+        if seg_region:
+            state.seg_from, state.seg_to = seg_region.split(",")
+
+    @state.change("seg_axis")
+    def on_segment_axis(**_: Any) -> None:
+        state.seg_region = state.seg_from = state.seg_to = ""
 
     @state.change("source", "model_dim", "slice_enabled")
     def on_model_kind(**_: Any) -> None:

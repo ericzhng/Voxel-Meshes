@@ -475,8 +475,28 @@ def _grid_panel(actions: dict[str, Callable[..., Any]]) -> None:
 
 
 def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
-    _note("Vary the cell size along an axis. Segments apply in order between fixed grid lines.")
+    _note(
+        "Give a region of an axis its own spacing. It stays there when grid lines are added, "
+        "and its two ends become grid lines."
+    )
+    html.Div(
+        "{{ row.text }}{{ row.warning ? ' (' + row.warning + ')' : '' }}",
+        v_for="(row, i) in segment_rows",
+        key="i",
+        classes="text-body-2 mb-1",
+    )
     _select("seg_axis", "Axis", list(_AXES))
+    v3.VSelect(
+        v_model=("seg_region",),
+        label="Between grid lines",
+        items=("(line_rows.find((row) => row.axis === seg_axis) || {regions: []}).regions",),
+        hide_details=True,
+        **_DENSE,
+    )
+    with html.Div(classes="d-flex", style="gap:8px"):
+        _field("seg_from", "From", suffix="mm")
+        _field("seg_to", "To", suffix="mm")
+    _note("Measured from the start of the model. Leave blank for its start or end.")
     _select(
         "seg_type",
         "Spacing",
@@ -497,7 +517,7 @@ def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
         v_if="seg_type === 'size_function'",
         suffix="mm",
     )
-    _button("Add segment", actions["add_segment"], primary=True)
+    _button("Add region", actions["add_segment"], primary=True)
 
 
 def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
@@ -659,8 +679,14 @@ def _branch(title: str, value: str, icon: str) -> Iterator[None]:
         yield
 
 
-def _removable(key: str, node: str, text: str, actions: dict[str, Callable[..., Any]]) -> None:
-    """One leaf per entry of the list state ``key``, with a delete button."""
+def _removable(
+    key: str,
+    node: str,
+    text: str,
+    actions: dict[str, Callable[..., Any]],
+    target: str | None = None,
+) -> None:
+    """One leaf per entry of the list state ``key``; its button deletes from ``target``."""
     with (
         v3.VListItem(
             v_for=f"(x, i) in {key}",
@@ -674,7 +700,7 @@ def _removable(key: str, node: str, text: str, actions: dict[str, Callable[..., 
             icon="mdi-close",
             size="x-small",
             variant="text",
-            click_stop=(actions["remove"], f"['{key}', i]"),
+            click_stop=(actions["remove"], f"['{target or key}', i]"),
         )
 
 
@@ -686,12 +712,7 @@ def _tree(actions: dict[str, Callable[..., Any]]) -> None:
         _leaf("Reference plane", "frame", "mdi-vector-line")
         with _branch("Grid", "grid", "mdi-grid"):
             with _branch("Segments", "segments", "mdi-format-line-spacing"):
-                _removable(
-                    "segments",
-                    "segments",
-                    "x.axis + ': ' + x.type + ' ' + (x.n ? 'n=' + x.n : (x.h || x.start || ''))",
-                    actions,
-                )
+                _removable("segment_rows", "segments", "x.text", actions, target="segments")
             with _branch("Refinement", "zones", "mdi-magnify-plus-outline"):
                 _removable(
                     "refinement",

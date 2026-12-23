@@ -13,7 +13,7 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
 - **2D and 3D:** QUAD_4 voxels aligned to a reference line (2D), or HEXA_8 voxels aligned to a
   reference plane (3D). The grid bounds are the model's extent in that frame.
 - **Grid spacing:** global cell size, partition planes the mesh coincides with (optionally snapped
-  to flat CAD faces), per-segment uniform / end-spacing (Vinokur) / size-function distributions and
+  to flat CAD faces), uniform / end-spacing (Vinokur) / size-function distributions for chosen regions and
   refinement zones. By default, equal cell size in all directions.
 - **2D sources:** a planar CAD face, a flat triangulated surface, a plane slice of a body, or an
   implicit region `f(x, y) <= 0`.

@@ -1,6 +1,6 @@
 r"""Module: voxelmesh_web.gridlines
 
-Description: The fixed grid planes (lines in 2D) of the form: where a new one goes, and the list.
+Description: The fixed grid planes (lines in 2D) of the form: where a new one goes, and the lists.
 
 Example:
     >>> from voxelmesh_web.gridlines import new_positions
@@ -13,7 +13,9 @@ Date: 2026-12-22
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from itertools import pairwise
+from typing import Any
 
 _MAX_PARTS = 1000
 
@@ -117,3 +119,46 @@ def line_warnings(
 
 
 __all__ = ["line_warnings", "new_positions"]
+
+
+def segment_text(segment: Mapping[str, Any]) -> str:
+    """How a segment of the form spaces its cells, e.g. ``uniform, 2 mm``.
+
+    Args:
+        segment: Entry of the ``segments`` state list; lengths in mm.
+
+    Returns:
+        A short description.
+    """
+    kind = segment.get("type", "uniform")
+    if kind == "end_spacing":
+        parts = [f"graded {segment.get('start', '?')} to {segment.get('end', '?')} mm"]
+    elif kind == "size_function":
+        parts = [f"h(s) = {segment.get('h', '?')}"]
+    else:
+        parts = ["uniform"]
+        if "h" in segment:
+            parts.append(f"{segment['h']} mm")
+    if "n" in segment:
+        parts.append(f"{segment['n']} cells")
+    return ", ".join(parts)
+
+
+def region_choices(lines: Sequence[float], size: float) -> list[dict[str, str]]:
+    """The stretches between neighbouring grid lines, to choose a region from.
+
+    Args:
+        lines: Line positions from the start of the model (mm), in any order.
+        size: Length of the model along the axis (mm).
+
+    Returns:
+        Items with a ``title`` and a ``value`` ``"from,to"`` (mm).
+    """
+    ends = [0.0]
+    for v in sorted(lines):
+        if 1e-6 * size < v - ends[-1] and v < size * (1 - 1e-6):
+            ends.append(v)
+    ends.append(size)
+    return [
+        {"title": f"{a:.6g} to {b:.6g} mm", "value": f"{a:.9g},{b:.9g}"} for a, b in pairwise(ends)
+    ]

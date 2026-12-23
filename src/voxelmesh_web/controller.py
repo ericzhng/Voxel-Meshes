@@ -8,6 +8,7 @@ Date: 2026-12-19
 Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
+import contextlib
 import copy
 import dataclasses
 import logging
@@ -22,7 +23,12 @@ from numpy.typing import NDArray
 
 from voxelmesh import api
 from voxelmesh_web import picking, project, snapping
-from voxelmesh_web.gridlines import line_warnings, new_positions
+from voxelmesh_web.gridlines import (
+    line_warnings,
+    new_positions,
+    region_choices,
+    segment_text,
+)
 from voxelmesh_web.plots import spacing_svg
 from voxelmesh_web.render import (
     CameraState,
@@ -175,6 +181,7 @@ def view_state() -> dict[str, Any]:
         "plot_svg": "",
         "estimate": "",
         "line_rows": [],  # the list of fixed grid lines, per axis
+        "segment_rows": [],  # one description per entry of ``segments``
         "line_axis": "e1",
         "line_mode": "distance",
         "line_value": "",
@@ -292,6 +299,9 @@ class Controller:
                     shown = self.state["node"] == "frame" and bool(self.state["show_reference"])
                     # Fixed grid lines are drawn in the Grid step and the ones below it.
                     lines = self._lines(job, frame) if self.state["node"] in GRID_NODES else []
+                    # The ends of the regions with their own spacing are grid lines too.
+                    for (user, _), ends in zip(lines, self._region_ends(job, frame), strict=False):
+                        user.extend(v for v in ends if v not in user)
                     self.scene.show_frame(
                         frame,
                         grid,
@@ -733,6 +743,41 @@ class Controller:
             for a in range(frame.dimension)
         ]
 
+    def _region_ends(self, job: api.MeshJob, frame: api.Frame) -> list[list[float]]:
+        """Per axis: the region ends that lie inside the model (m)."""
+        assert self.geometry is not None
+        local = frame.to_local(self.geometry.vertices)
+        out = []
+        for a, (low, high) in enumerate(zip(local.min(axis=0), local.max(axis=0), strict=True)):
+            spec = job.grid.axes.get(f"e{a + 1}")
+            segments = spec.segments if spec else []
+            values = {v for s in segments if s.between for v in s.between}
+            out.append(sorted(v for v in values if low < v < high))
+        return out
+
+    def _list_segments(self, lows: list[float], sizes: list[float]) -> None:
+        """Describe each segment, by the region it covers measured from the model's start (mm)."""
+        rows = []
+        for index, segment in enumerate(self.state["segments"]):
+            axis = str(segment["axis"])
+            a = int(axis[1:]) - 1
+            warning = ""
+            if a >= len(sizes):
+                where = f"{axis}: not an axis of this mesh"
+            elif segment.get("between"):
+                start, end = (float(v) - lows[a] for v in segment["between"])
+                slack = 1e-6 * sizes[a]
+                if end <= slack or start >= sizes[a] - slack:
+                    warning = "Outside the model: ignored"
+                elif start < -slack or end > sizes[a] + slack:
+                    warning = "Partly outside the model"
+                where = f"{axis}, {start + 0.0:.6g} to {end + 0.0:.6g} mm"
+            else:
+                number = sum(s["axis"] == axis for s in self.state["segments"][: index + 1])
+                where = f"{axis}, segment {number}"
+            rows.append({"text": f"{where}: {segment_text(segment)}", "warning": warning})
+        self.state["segment_rows"] = rows
+
     def _list_lines(self, job: api.MeshJob, frame: api.Frame) -> None:
         """Fill the list of fixed grid lines; positions are from the start of the model."""
         assert self.geometry is not None
@@ -743,6 +788,7 @@ class Controller:
         if h is None and job.grid.n:
             h = float(size.max()) / job.grid.n
         rows = []
+        ends = self._region_ends(job, frame)
         for a, (user, found) in enumerate(self._lines(job, frame)):
             cell = h or 0.0
             gap = job.grid.min_gap * 1e3 if job.grid.min_gap is not None else 0.1 * cell
@@ -768,9 +814,14 @@ class Controller:
                         for i, (v, w) in enumerate(zip(values, warnings, strict=True))
                     ],
                     "auto": f"Automatic (CAD): {', '.join(inner)} mm" if inner else "",
+                    "regions": region_choices(
+                        [v - low[a] for v in [*values, *automatic, *(e * 1e3 for e in ends[a])]],
+                        float(size[a]),
+                    ),
                 }
             )
         self.state["line_rows"] = rows
+        self._list_segments([float(v) for v in low], [float(v) for v in size])
         if self.state["line_axis"] not in [row["axis"] for row in rows]:
             self.state["line_axis"] = "e1"
 
@@ -809,9 +860,48 @@ class Controller:
         self.preview_grid()
         self.redraw()
 
-    def add_segment(self, segment: dict[str, Any]) -> None:
-        """Append a segment distribution to its axis."""
-        self.state["segments"] = [*self.state["segments"], segment]
+    def add_segment(self, segment: dict[str, Any], start: str = "", end: str = "") -> None:
+        """Give a region of an axis its own spacing.
+
+        Args:
+            segment: ``axis``, ``type`` and the spacing fields of the form (mm).
+            start: Start of the region from the start of the model (mm); blank for the start.
+            end: End of the region (mm); blank for the end of the model.
+
+        Raises:
+            ValueError: Without a model, or if the grid cannot be built with the segment.
+        """
+        if self.geometry is None:
+            raise ValueError("load a model first")
+        frame = api.make_frame(job_from_state(self.state).frame, self.geometry)
+        names = [f"e{a + 1}" for a in range(frame.dimension)]
+        if segment["axis"] not in names:
+            raise ValueError(f"there is no axis {segment['axis']}")
+        local = frame.to_local(self.geometry.vertices)[:, names.index(segment["axis"])] * 1e3  # mm
+        low, size = float(local.min()), float(local.max() - local.min())
+        first, last = (
+            parse_numbers(text, 1, label)[0] if str(text).strip() else default
+            for text, label, default in ((start, "From", 0.0), (end, "To", size))
+        )
+        slack = 1e-6 * size
+        if not -slack <= first < last <= size + slack:
+            raise ValueError(f"give From and To between 0 and {size:.6g} mm, From below To")
+        previous = self.state["segments"]
+        for other in previous:  # said here in the form's terms; the grid would refuse it too
+            if other["axis"] == segment["axis"] and other.get("between"):
+                a, b = (float(v) - low for v in other["between"])
+                if first < b - slack and a < last - slack:
+                    raise ValueError(f"that overlaps the region {a:.6g} to {b:.6g} mm")
+        between = [f"{low + first + 0.0:.9g}", f"{low + last + 0.0:.9g}"]
+        self.state["segments"] = [*previous, {**segment, "between": between}]
+        try:
+            self.preview_grid()
+        except ValueError:  # e.g. it overlaps another region
+            self.state["segments"] = previous
+            with contextlib.suppress(ValueError):
+                self.preview_grid()
+            raise
+        self.redraw()
 
     def add_refinement(self, kind: str, value: str, h_min: str, d_min: str, d_max: str) -> None:
         """Append a refinement zone; ``value`` is YAML for the chosen kind."""
@@ -1100,6 +1190,7 @@ class Controller:
             "estimate",
             "line_rows",
             "line_value",
+            "segment_rows",
             "stats",
             "pick_mode",
             "picked_count",

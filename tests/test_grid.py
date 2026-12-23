@@ -126,6 +126,73 @@ def test_blending_keeps_coarse_segment_away_from_jump() -> None:
     assert d[0] > 0.008  # the far end stays coarse
 
 
+def _region_grid(specs: list[SegmentSpec], lines: list[float]) -> np.ndarray:
+    spec = GridSpec(h=0.01, breakpoints={"e1": lines}, axes={"e1": AxisSpec(segments=specs)})
+    return build_grid([0, 0], [0.1, 0.01], spec).nodes[0]
+
+
+def _between(x: np.ndarray, a: float, b: float) -> np.ndarray:
+    return np.diff(x[(x > a - 1e-9) & (x < b + 1e-9)])
+
+
+def test_region_keeps_its_spacing_when_lines_are_added() -> None:
+    region = SegmentSpec(h=0.005, between=[0.03, 0.06])
+    before = _region_grid([region], [])
+    after = _region_grid([region], [0.01, 0.08])
+    for x in (before, after):
+        np.testing.assert_allclose(_between(x, 0.03, 0.06), 0.005, rtol=1e-9)
+        assert np.abs(x - 0.03).min() < 1e-12
+        assert np.abs(x - 0.06).min() < 1e-12
+
+
+@pytest.mark.parametrize(
+    "region",
+    [
+        SegmentSpec(n=12, between=[0.02, 0.08]),
+        SegmentSpec(type="end_spacing", start=0.002, end=0.006, between=[0.02, 0.08]),
+        SegmentSpec(type="size_function", h="1 + 2*s", h_ref=0.003, between=[0.02, 0.08]),
+    ],
+)
+def test_line_inside_a_region_keeps_its_distribution(region: SegmentSpec) -> None:
+    whole = _between(_region_grid([region], []), 0.02, 0.08)
+    x = _region_grid([region], [0.047])
+    cut = _between(x, 0.02, 0.08)
+    assert np.abs(x - 0.047).min() < 1e-12
+    assert len(cut) - len(whole) in ((0,) if region.n else (0, 1))
+    np.testing.assert_allclose(cut[0], whole[0], rtol=0.15)
+    np.testing.assert_allclose(cut[-1], whole[-1], rtol=0.15)
+
+
+@pytest.mark.parametrize(
+    ("specs", "message"),
+    [
+        (
+            [SegmentSpec(between=[0.0, 0.05]), SegmentSpec(between=[0.04, 0.1])],
+            "overlap",
+        ),
+        ([SegmentSpec(between=[0.0, 0.05]), SegmentSpec()], "every segment"),
+        ([SegmentSpec(between=[0.05, 0.05])], "from < to"),
+        ([SegmentSpec(n=1, between=[0.0, 0.1])], "cut into 2 pieces"),
+    ],
+)
+def test_bad_regions(specs: list[SegmentSpec], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        _region_grid(specs, [0.05])
+
+
+def test_region_is_clipped_to_the_grid_and_survives_the_job_file() -> None:
+    x = _region_grid([SegmentSpec(h=0.002, between=[0.08, 0.5])], [])
+    np.testing.assert_allclose(_between(x, 0.08, 0.1), 0.002, rtol=1e-9)
+    job = job_from_dict(
+        {
+            "input": {"path": "a.stl"},
+            "grid": {"h": 1, "axes": {"e1": {"segments": [{"between": [0, 2]}]}}},
+        }
+    )
+    assert job.grid.axes["e1"].segments[0].between == [0.0, 2.0]
+    assert job_from_dict(job_to_dict(job)) == job
+
+
 def test_refinement_zone() -> None:
     zone = Zone(0.5, 0.5, h_min=0.01, d_min=0.05, d_max=0.3)
     grid = build_grid([0, 0], [1.0, 1.0], GridSpec(h=0.1), zones={0: [zone]})

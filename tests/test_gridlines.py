@@ -23,6 +23,7 @@ from voxelmesh_web import picking, snapping
 from voxelmesh_web.controller import Controller
 from voxelmesh_web.gridlines import line_warnings, new_positions
 from voxelmesh_web.render import Scene
+from voxelmesh_web.state import job_from_state, state_from_job
 
 pytestmark = pytest.mark.web
 
@@ -97,6 +98,42 @@ def test_add_and_remove_lines(tmp_path: Path) -> None:
     session.remove_line("e1", 1)
     assert session.state["bp_e1"] == "20, 40"
     assert _drawn(session) == {"line_user3_0_0", "line_user3_0_1"}
+
+
+def test_region_spacing_stays_where_it_was_put(tmp_path: Path) -> None:
+    session = _box(tmp_path)  # from x = 10 to 50 mm
+    session.add_segment({"axis": "e1", "type": "uniform", "h": "2"}, "10", "20")
+    assert session.state["segments"][0]["between"] == ["20", "30"]  # mesh coordinates, mm
+    assert session.state["segment_rows"] == [
+        {"text": "e1, 10 to 20 mm: uniform, 2 mm", "warning": ""}
+    ]
+    assert _drawn(session) == {"line_user3_0_0", "line_user3_0_1"}
+    session.state.update(line_axis="e1", line_mode="distance", line_value="5")
+    session.add_line()
+    job = job_from_state(session.state)
+    assert job.grid.axes["e1"].segments[0].between == [0.02, 0.03]
+    assert job_from_state(state_from_job(job)).grid == job.grid
+    choices = [c["title"] for c in session.state["line_rows"][0]["regions"]]
+    assert choices == ["0 to 5 mm", "5 to 10 mm", "10 to 20 mm", "20 to 40 mm"]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "message"),
+    [
+        ("15", "30", "overlaps the region 10 to 20 mm"),
+        ("30", "20", "From below To"),
+        ("", "41", "between 0 and 40"),
+    ],
+)
+def test_a_region_that_cannot_be_used_is_not_added(
+    tmp_path: Path, start: str, end: str, message: str
+) -> None:
+    session = _box(tmp_path)
+    session.add_segment({"axis": "e1", "type": "uniform", "h": "2"}, "10", "20")
+    with pytest.raises(ValueError, match=message):
+        session.add_segment({"axis": "e1", "type": "uniform", "h": "1"}, start, end)
+    assert len(session.state["segments"]) == 1
+    assert len(session.state["segment_rows"]) == 1
 
 
 def test_lines_are_drawn_in_the_grid_step_only(tmp_path: Path) -> None:
@@ -264,4 +301,5 @@ def test_the_page_has_no_broken_attributes() -> None:
     server, _ = create_server("voxelmesh-gridlines")
     layout = str(server.state["trame__template_main"])
     assert "Pick in the view" in layout
+    assert "Between grid lines" in layout
     assert "dimension >= 3 ? [{title:" in layout
