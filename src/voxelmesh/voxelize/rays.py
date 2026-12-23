@@ -42,6 +42,17 @@ def ray_crossings(
     y: NDArray[np.float64],
     z: NDArray[np.float64],
 ) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
+    """:func:`ray_hits` without the triangles that were hit."""
+    ids, x, _ = ray_hits(vertices, triangles, y, z)
+    return ids, x
+
+
+def ray_hits(
+    vertices: NDArray[np.float64],
+    triangles: NDArray[np.int64],
+    y: NDArray[np.float64],
+    z: NDArray[np.float64],
+) -> tuple[NDArray[np.int64], NDArray[np.float64], NDArray[np.int64]]:
     """Intersect the rays ``(x, y[j], z[k])`` with a triangle mesh.
 
     A ray through a shared edge or vertex is assigned to exactly one side by a symbolic
@@ -55,7 +66,8 @@ def ray_crossings(
         z: Increasing ray positions ``(K,)``.
 
     Returns:
-        Ray ids ``j * K + k`` and crossing coordinates ``x``, both ``(H,)``, unordered.
+        Ray ids ``j * K + k``, crossing coordinates ``x`` and the triangle crossed, all
+        ``(H,)``, unordered.
     """
     corners = vertices[triangles]
     cy, cz = corners[:, :, 1], corners[:, :, 2]
@@ -71,6 +83,7 @@ def ray_crossings(
     active = np.flatnonzero(count)
     ids: list[NDArray[np.int64]] = [np.empty(0, np.int64)]
     xs: list[NDArray[np.float64]] = [np.empty(0, np.float64)]
+    hits: list[NDArray[np.int64]] = [np.empty(0, np.int64)]
     for owner, offset in expand_ranges(count[active]):
         t = active[owner]
         j = j0[t] + offset // nk[t]
@@ -98,4 +111,5 @@ def ray_crossings(
         x = np.einsum("ij,ij->i", weights, cx) / weights.sum(axis=1)
         ids.append(j * len(z) + k)
         xs.append(np.clip(x, cx.min(axis=1), cx.max(axis=1)))
-    return np.concatenate(ids), np.concatenate(xs)
+        hits.append(t)
+    return np.concatenate(ids), np.concatenate(xs), np.concatenate(hits)

@@ -22,6 +22,7 @@ MAX_CELLS = 20_000_000  # cells of the grid box
 MAX_SAMPLES_PER_AXIS = 16  # rays per cell and cross axis
 MAX_IMPLICIT_RESOLUTION = 4000  # samples along the longer window side
 MAX_GHOST_LAYERS = 16
+MAX_DISTANCE_BAND = 32  # cells of signed distance around the surface
 MAX_TRIANGLES = 10_000_000
 MAX_FILE_BYTES = 1 << 30
 MAX_3MF_PARTS = 10_000  # meshes placed by build items and their components
