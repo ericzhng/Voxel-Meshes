@@ -26,6 +26,7 @@ _EDGE_COLOR = "#000080"
 _PLANE_COLOR = "#f59e0b"  # cutting plane
 _VOLUME_OPACITY = 0.35
 _FEATURE_ANGLE = 30.0  # degrees, ParaView's default
+_OUTLINE_INSET = 0.004  # of a 2D model's size, between the outlines of touching faces
 # ParaView's representation menu, in its order (alphabetical by label).
 GEOMETRY_MODES = ("feature", "points", "surface", "edges", "wire")
 MESH_MODES = ("feature", "points", "surface", "edges", "volume", "wire")
@@ -717,13 +718,32 @@ class Scene:
             lighting=False,
         )
 
-    def show_solids(self, surface: api.TriSurface, colors: Sequence[str]) -> None:
-        """The bodies of a model, translucent, each in its colour.
+    def show_solids(self, geometry: api.Geometry, colors: Sequence[str]) -> None:
+        """The bodies of a model, each in its colour: translucent in 3D, outlines in 2D.
 
         Args:
-            surface: A surface with solids.
-            colors: Colour name of each solid.
+            geometry: A surface or region with solids.
+            colors: Colour of each solid.
         """
+        if not isinstance(geometry, api.TriSurface):
+            segments, _ = geometry.all_segments()
+            ends = geometry.vertices[segments]
+            # Faces that touch share an edge: draw each outline a little inside its own face.
+            inward = np.cross(geometry.normal, ends[:, 1] - ends[:, 0])
+            length = np.linalg.norm(inward, axis=1, keepdims=True)
+            step = _OUTLINE_INSET * float(np.max(np.ptp(geometry.vertices, axis=0)))
+            points = (ends + step * (inward / np.maximum(length, 1e-300))[:, None, :]).reshape(
+                -1, 3
+            )
+            pairs = np.arange(len(points)).reshape(-1, 2)
+            outline = pv.PolyData(
+                points, lines=np.column_stack([np.full(len(pairs), 2), pairs]).ravel()
+            )
+            sizes = [len(s.segments) for s in geometry.solids]
+            outline.cell_data["rgb"] = np.repeat(_rgb(colors), sizes, axis=0)
+            self._put("solid_lines", outline, scalars="rgb", rgb=True, line_width=3, lighting=False)
+            return
+        surface = geometry
         counts = [len(s.triangles) for s in surface.solids]
         triangles = np.concatenate([s.triangles for s in surface.solids])
         data = pv.PolyData.from_regular_faces(surface.vertices, triangles)

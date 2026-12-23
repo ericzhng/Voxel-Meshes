@@ -324,7 +324,6 @@ class Controller:
         if self.geometry is not None:
             colors = [str(row["color"]) for row in self.state["solid_rows"]]
             if mesh is None and self.state["node"] == "materials" and colors:
-                assert isinstance(self.geometry, api.TriSurface)
                 self.scene.show_solids(self.geometry, colors)
             elif mesh is None or self.state["show_overlay"]:
                 self.scene.show_geometry(
@@ -670,7 +669,8 @@ class Controller:
         """List the faces of a CAD file that is meshed as a 2D face, and keep one chosen.
 
         The list stays empty, and the face field hidden, for a mesh file, a 3D model or a plane
-        cut. A file with a single face lists just that face.
+        cut. A file with a single face lists just that face; one with several also offers all of
+        them, each as a material.
         """
         path = str(self.state["file_path"]).strip()
         flat = self.state["source"] == "file" and self.state["model_dim"] == 2
@@ -679,9 +679,12 @@ class Controller:
             if self._face_ids is None or self._face_ids[0] != path:
                 self._face_ids = (path, api.cad_face_ids(path))
             ids = self._face_ids[1]
-        self.state["cad_faces"] = [{"title": f"Face {i}", "value": str(i)} for i in ids]
-        if ids and str(self.state["cad_face"]) not in (str(i) for i in ids):
-            self.state["cad_face"] = str(ids[0])
+        items = [{"title": f"Face {i}", "value": str(i)} for i in ids]
+        if len(ids) > 1:
+            items.append({"title": "All faces, each a material", "value": "all"})
+        self.state["cad_faces"] = items
+        if items and str(self.state["cad_face"]) not in (item["value"] for item in items):
+            self.state["cad_face"] = items[0]["value"]
 
     def check_watertight(self) -> None:
         """Check that a 3D model is closed and consistently oriented.
@@ -1025,7 +1028,9 @@ class Controller:
     # -- materials -------------------------------------------------------------------------
     def _list_solids(self) -> None:
         """List the bodies of the model with the materials the settings give them."""
-        solids = self.geometry.solids if isinstance(self.geometry, api.TriSurface) else ()
+        solids: Sequence[api.Solid | api.RegionSolid] = (
+            () if self.geometry is None else self.geometry.solids
+        )
         names: list[str] = []
         numbers: list[int] = []
         if solids:

@@ -599,7 +599,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
             source["scale"] = factors
         if _optional(state["chord_tolerance"]):
             source["chord_tolerance"] = to_metres(state["chord_tolerance"])
-        if dimension == 2 and _optional(state["cad_face"]):
+        if dimension == 2 and _optional(state["cad_face"]) not in (None, "all"):
             source["cad_face"] = int(state["cad_face"])
         if dimension == 2 and state["slice_enabled"]:
             source["slice"] = {
@@ -706,7 +706,9 @@ def state_from_job(job: api.MeshJob) -> dict[str, Any]:
     state.update(
         dimension=source["dimension"],
         file_path=source["path"] or "",
-        cad_face="" if source["cad_face"] is None else str(source["cad_face"]),
+        cad_face=str(source["cad_face"])
+        if source["cad_face"] is not None
+        else ("all" if source["dimension"] == 2 else ""),
         chord_tolerance=""
         if source["chord_tolerance"] is None
         else to_mm(source["chord_tolerance"]),

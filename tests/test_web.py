@@ -974,7 +974,7 @@ def test_face_choice_is_offered_for_every_cad_file(tmp_path: Path) -> None:
     session = Controller({}, Scene())
     session.state.update(source="file", file_path=str(two), dimension=2, model_dim=2)
     session.load()
-    assert [f["value"] for f in session.state["cad_faces"]] == ["1", "2"]
+    assert [f["value"] for f in session.state["cad_faces"]] == ["1", "2", "all"]
     assert session.state["cad_face"] == "1"  # the first face is chosen, not an error
     low, high = session.geometry.vertices.min(axis=0), session.geometry.vertices.max(axis=0)
     np.testing.assert_allclose([low[0], high[0]], [0, 0.01], atol=1e-9)

@@ -119,3 +119,38 @@ def test_the_view_colours_bodies_and_cells(tmp_path: Path) -> None:
     session.redraw()
     assert scene._actors["mesh"].visibility
     assert not scene._actors["mesh_material"].visibility
+
+
+def test_flat_faces_can_all_be_taken(tmp_path: Path) -> None:
+    gmsh = pytest.importorskip("gmsh")
+    path = tmp_path / "flat.step"
+    gmsh.initialize(readConfigFiles=False, interruptible=False)
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.option.setString("Geometry.OCCTargetUnit", "MM")
+        a = gmsh.model.occ.addRectangle(0, 0, 0, 40, 50)
+        b = gmsh.model.occ.addRectangle(40, 0, 0, 60, 50)
+        gmsh.model.occ.fragment([(2, a)], [(2, b)])
+        gmsh.model.occ.synchronize()
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    scene = Scene()
+    session = Controller({}, scene)
+    session.upload("flat.step", path.read_bytes())
+    assert [item["value"] for item in session.state["cad_faces"]][-1] == "all"
+    assert session.state["solid_rows"] == []  # one face is chosen at first
+    session.state["cad_face"] = "all"
+    session.state["h"] = "10"
+    session.load()
+    assert len(session.state["solid_rows"]) == 2
+    assert job_from_state(session.state).input.cad_face is None
+    assert state_from_job(job_from_state(session.state))["cad_face"] == "all"
+    session.state["node"] = "materials"
+    session.redraw()
+    assert scene._actors["solid_lines"].visibility
+    session.apply()
+    rows = {r["name"]: r["value"] for r in session.state["stats"]}
+    assert rows[f"material {session.state['solid_rows'][0]['material']}"].startswith(
+        "20 cells, 2000 mm^2"
+    )

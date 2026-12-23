@@ -260,8 +260,8 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                     items=("cad_faces",),
                     disabled=("cad_faces.length < 2",),
                     hint=(
-                        "cad_faces.length > 1 ? 'The file has several faces; the mesh is made "
-                        "from this one' : 'The file has a single face'",
+                        "cad_faces.length > 1 ? 'The file has several faces: take one, or all "
+                        "of them as materials' : 'The file has a single face'",
                     ),
                     persistent_hint=True,
                     **_DENSE,
