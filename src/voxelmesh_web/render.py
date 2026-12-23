@@ -55,6 +55,7 @@ REFERENCE_COLORS = {
     "start": "#0c8599",  # teal: the axis the meshing direction starts along
     "direction": "#7048e8",  # violet, dotted: the meshing direction e1
 }
+REGION_COLOR = "#2f9e44"  # the region of the segment form
 _REFERENCE_MARGIN = 0.25  # the 3D reference plane overhangs the grid box by this fraction per side
 
 
@@ -108,6 +109,17 @@ def _corners(low: NDArray[np.float64], high: NDArray[np.float64]) -> NDArray[np.
     return np.array(
         [[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
     )
+
+
+# Faces of the box whose corners are ordered as :func:`_corners` returns them.
+_BOX_FACES = (
+    (0, 1, 3, 2),
+    (4, 6, 7, 5),
+    (0, 4, 5, 1),
+    (2, 3, 7, 6),
+    (0, 2, 6, 4),
+    (1, 5, 7, 3),
+)
 
 
 def _dashed(start: NDArray[np.float64], end: NDArray[np.float64], dashes: int = 30) -> pv.PolyData:
@@ -535,6 +547,44 @@ class Scene:
                         )
                     else:
                         self._put(name, shape, color=color, line_width=2.0, lighting=False)
+
+    def show_region(
+        self, frame: api.Frame, grid: api.RectilinearGrid, axis: int, start: float, end: float
+    ) -> None:
+        """Highlight the stretch of the grid box between two local coordinates on one axis.
+
+        Args:
+            frame: Mesh frame.
+            grid: Grid whose box the highlight spans.
+            axis: Local axis index.
+            start: Lower end (m).
+            end: Upper end (m).
+        """
+        dim = frame.dimension
+        low = np.array([x[0] for x in grid.nodes])
+        high = np.array([x[-1] for x in grid.nodes])
+        margin = 0.02 * (high - low).max()
+        low, high = low - margin, high + margin
+        low[axis], high[axis] = start, end
+        if dim == 3:
+            box = pv.PolyData(
+                frame.to_global(_corners(low, high)),
+                faces=np.hstack([[4, *face] for face in _BOX_FACES]),
+            )
+            self._put("region3", box, color=REGION_COLOR, opacity=0.15, lighting=False)
+            self._put(
+                "edge_region3",
+                box.extract_all_edges(),
+                color=REGION_COLOR,
+                line_width=2.0,
+                lighting=False,
+            )
+        else:
+            corners = np.array(
+                [[low[0], low[1]], [high[0], low[1]], [high[0], high[1]], [low[0], high[1]]]
+            )
+            shape = pv.PolyData(frame.to_global(corners), faces=[4, 0, 1, 2, 3])
+            self._put("region2", shape, color=REGION_COLOR, opacity=0.2, lighting=False)
 
     def show_frame(
         self,

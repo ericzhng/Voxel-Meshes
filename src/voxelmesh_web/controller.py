@@ -51,6 +51,7 @@ from voxelmesh_web.state import (
     reference_frame,
     reference_guides,
     state_from_job,
+    to_metres,
     to_mm,
 )
 
@@ -182,6 +183,10 @@ def view_state() -> dict[str, Any]:
         "estimate": "",
         "line_rows": [],  # the list of fixed grid lines, per axis
         "segment_rows": [],  # one description per entry of ``segments``
+        "seg_axis": "e1",  # the axis of the segment form
+        "seg_region": "",  # the stretch between grid lines chosen in the segment form
+        "seg_from": "",  # mm from the start of the model
+        "seg_to": "",
         "line_axis": "e1",
         "line_mode": "distance",
         "line_value": "",
@@ -311,6 +316,9 @@ class Controller:
                         self._plane_axis(frame),
                         show_reference=shown,
                     )
+                    region = self._form_region(frame)
+                    if self.state["node"] == "segments" and region is not None:
+                        self.scene.show_region(frame, grid, *region)
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
         if self._slice_preview() and self.state["slice_preview"]:
@@ -1043,7 +1051,68 @@ class Controller:
             self.redraw()
             return
         centre = (0.5 * (rectangle[0] + rectangle[1]), 0.5 * (rectangle[2] + rectangle[3]))
+        if mode == "region":
+            self._pick_region(camera, size, np.asarray(centre))
+            return
         self._pick_geometry(mode, camera, size, centre)
+
+    def _pick_region(self, camera: Any, size: Sequence[int], click: NDArray[np.float64]) -> None:
+        """Fill From and To with the stretch between grid lines that holds the clicked place.
+
+        In 3D the click must hit the model; in 2D it may be anywhere in the plane of the shape.
+        """
+        geometry = self.geometry
+        if geometry is None:
+            raise ValueError("load a model first")
+        frame = api.make_frame(job_from_state(self.state).frame, geometry)
+        start, stop = picking.view_ray(camera, size, click)
+        ray = stop - start
+        if isinstance(geometry, api.TriSurface):
+            hit = picking.Surface(geometry.corners).first_hit(start, stop)
+            if hit is None:
+                return  # a click on nothing
+            # Just inside the model, so that a face lying on a grid line counts for its own side.
+            extent = float(np.linalg.norm(np.ptp(geometry.vertices, axis=0)))
+            point = hit[1] + 1e-6 * extent * ray / np.linalg.norm(ray)
+        else:
+            normal = np.cross(frame.axes[0], frame.axes[1])
+            along = float(ray @ normal)
+            if abs(along) <= 1e-9 * float(np.linalg.norm(ray)):
+                return  # the shape is seen edge-on
+            point = start + ray * float((geometry.vertices[0] - start) @ normal) / along
+        axis = str(self.state["seg_axis"])
+        row = next((r for r in self.state["line_rows"] if r["axis"] == axis), None)
+        if row is None:
+            raise ValueError(f"there is no axis {axis}")
+        a = int(axis[1:]) - 1
+        low = float(frame.to_local(geometry.vertices)[:, a].min())
+        place = (float(frame.to_local(point[None])[0, a]) - low) * 1e3  # mm from the start
+        for region in row["regions"]:
+            first, last = region["value"].split(",")
+            if float(first) <= place <= float(last):
+                self.state["seg_region"] = region["value"]
+                self.state["seg_from"], self.state["seg_to"] = first, last
+                self.state["message"] = f"Region picked: {axis}, {region['title']}"
+                self.state["pick_mode"] = ""
+                self.redraw()
+                return
+
+    def _form_region(self, frame: api.Frame) -> tuple[int, float, float] | None:
+        """Axis and local ends (m) of the region in the segment form; None if there is none."""
+        assert self.geometry is not None
+        start, end = (str(self.state[key]).strip() for key in ("seg_from", "seg_to"))
+        a = int(str(self.state["seg_axis"])[1:]) - 1
+        if not (start or end) or a >= frame.dimension:
+            return None
+        local = frame.to_local(self.geometry.vertices)[:, a]
+        low, high = float(local.min()), float(local.max())
+        try:
+            first = low + to_metres(start) if start else low
+            last = low + to_metres(end) if end else high
+        except ArithmeticError:  # not a number (yet)
+            return None
+        first, last = max(first, low), min(last, high)
+        return (a, first, last) if first < last else None
 
     def _pick_geometry(
         self, mode: str, camera: Any, size: Sequence[int], pixel: Sequence[float]
@@ -1191,6 +1260,10 @@ class Controller:
             "line_rows",
             "line_value",
             "segment_rows",
+            "seg_axis",
+            "seg_region",
+            "seg_from",
+            "seg_to",
             "stats",
             "pick_mode",
             "picked_count",

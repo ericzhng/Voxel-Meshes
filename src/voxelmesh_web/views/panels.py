@@ -493,6 +493,8 @@ def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
         hide_details=True,
         **_DENSE,
     )
+    with html.Div(classes="mt-2"):
+        _pick("Pick in the view", "region", disabled=("!line_rows.length",))
     with html.Div(classes="d-flex", style="gap:8px"):
         _field("seg_from", "From", suffix="mm")
         _field("seg_to", "To", suffix="mm")

@@ -133,11 +133,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             "move_controls": _MOVE_CONTROLS,
             "select_controls": _SELECT_CONTROLS,
             "scale_lock": False,
-            "seg_axis": "e1",
             "seg_type": "uniform",
-            "seg_region": "",
-            "seg_from": "",
-            "seg_to": "",
             "seg_n": "",
             "seg_h": "",
             "seg_start": "",
@@ -434,6 +430,11 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_display(**_: Any) -> None:
         session.guard(session.redraw)
 
+    @state.change("seg_from", "seg_to")
+    def on_region_ends(**_: Any) -> None:
+        if state.node == "segments":
+            session.guard(session.redraw)  # the region of the form is highlighted
+
     shown_node = state.node
 
     @state.change("node")
@@ -445,7 +446,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             return "grid" if name in GRID_NODES else name
 
         # The reference and the fixed grid lines are each drawn in their own step only.
-        if {step(node), step(shown_node)} & {"frame", "grid"} and step(node) != step(shown_node):
+        changed = step(node) != step(shown_node)
+        region = "segments" in (node, shown_node)  # its region is highlighted there only
+        if region or (changed and {step(node), step(shown_node)} & {"frame", "grid"}):
             session.guard(session.redraw)
         shown_node = node
 

@@ -77,7 +77,7 @@ def _view_icon(name: str) -> str:
 
 
 _PICK_HINTS = (
-    "({set: 'Click or drag to select', partition: "
+    "({set: 'Click or drag to select', region: 'Click the model inside the region', partition: "
     "{face: 'Click a hole or a face', edge: 'Click an edge', point: 'Click a point'}"
     "[line_pick_kind]})[pick_mode]"
 )

@@ -174,7 +174,10 @@ def _model(name: str, kind: str, **settings: object) -> Controller:
 
 
 def _click(
-    session: Controller, point_mm: tuple[float, float, float], towards: tuple[float, ...]
+    session: Controller,
+    point_mm: tuple[float, float, float],
+    towards: tuple[float, ...],
+    mode: str = "partition",
 ) -> None:
     """Click the pixel of a point, looking at it from the direction ``towards``."""
     target = np.array(point_mm) * 1e-3
@@ -191,7 +194,7 @@ def _click(
         }
     )
     pixel: NDArray[np.float64] = picking.project(camera, _SIZE, target[None])[0]
-    session.state["pick_mode"] = "partition"
+    session.state["pick_mode"] = mode
     session.box_selection([pixel[0], pixel[0], pixel[1], pixel[1]], camera, _SIZE)
 
 
@@ -292,6 +295,56 @@ def test_a_cylinder_gives_its_circle_but_a_cone_does_not(top: float, message: st
     assert found[0] == pytest.approx([-1, 0, 1], abs=1e-9)
     assert found[1] == pytest.approx([-1, 0, 1], abs=1e-9)
     assert 2 not in found
+
+
+@pytest.mark.parametrize(
+    ("x", "expected"),
+    [(5.0, ("0", "10")), (15.0, ("10", "25")), (39.0, ("25", "40"))],
+)
+def test_pick_a_region_in_the_view(tmp_path: Path, x: float, expected: tuple[str, str]) -> None:
+    session = _box(tmp_path, bp_e1="20, 35")  # the box starts at x = 10 mm
+    session.state.update(node="segments", seg_axis="e1")
+    _click(session, (10 + x, 15, 20), (0, 0, 1), "region")  # on the top face, seen from above
+    assert (session.state["seg_from"], session.state["seg_to"]) == expected
+    assert session.state["pick_mode"] == ""
+    assert session.scene.plotter.renderer.actors["region3"].visibility
+    session.state["node"] = "grid"
+    session.redraw()
+    assert not session.scene.plotter.renderer.actors["region3"].visibility
+
+
+def test_a_click_beside_the_model_picks_no_region(tmp_path: Path) -> None:
+    session = _box(tmp_path)
+    session.state.update(node="segments", seg_axis="e1")
+    _click(session, (200, 200, 20), (0, 0, 1), "region")
+    assert (session.state["seg_from"], session.state["pick_mode"]) == ("", "region")
+
+
+def test_pick_a_region_of_a_flat_shape() -> None:
+    session = Controller({}, Scene())
+    session.state.update(source="implicit", dimension=2, h="10", node="segments")
+    session.load()
+    session.state.update(seg_axis="e1", line_axis="e1", line_mode="middle")
+    session.add_line()
+    low = session.geometry.vertices[:, 0].min() * 1e3  # type: ignore[union-attr]
+    _click(session, (low + 1.0, 0.0, 0.0), (0, 0, 1), "region")
+    assert session.state["seg_from"] == "0"
+    assert session.scene.plotter.renderer.actors["region2"].visibility
+
+
+def test_the_region_is_drawn_with_the_live_page_state(tmp_path: Path) -> None:
+    # The page's state is not a dict: it has no ``get``, for one.
+    from voxelmesh_web.app import create_server
+
+    _, session = create_server("voxelmesh-region")
+    path = tmp_path / "box.stl"
+    write_stl(shapes.box((0, 0, 0), (0.05, 0.03, 0.02)), path)
+    session.state["file_path"], session.state["h"] = str(path), "5"
+    session.load()
+    session.state["node"], session.state["seg_to"] = "segments", "10"
+    session.redraw()
+    assert session.scene is not None
+    assert session.scene.plotter.renderer.actors["region3"].visibility
 
 
 def test_the_page_has_no_broken_attributes() -> None:
