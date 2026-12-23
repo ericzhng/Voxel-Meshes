@@ -15,7 +15,10 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
   reference plane (3D). The grid bounds are the model's extent in that frame.
 - **Grid spacing:** global cell size, partition planes the mesh coincides with (optionally snapped
   to flat CAD faces), uniform / end-spacing (Vinokur) / size-function distributions for chosen regions and
-  refinement zones. By default, equal cell size in all directions.
+  refinement zones. By default, equal cell size in all directions. For finite differences,
+  `grid.spacing: exact` gives every cell exactly the requested size (the box reaches past the model
+  to whole cells, optionally in multiples such as 8 for multigrid), with a suggested size that puts
+  flat faces on grid lines. Cells in walls under 3 cells thick are counted and can be highlighted.
 - **2D sources:** a planar CAD face, a flat triangulated surface, a plane slice of a body, or an
   implicit region `f(x, y) <= 0`.
 - **Cell selection:** a voxel is kept when its inside volume (area) fraction is `>=` a threshold

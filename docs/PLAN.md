@@ -216,6 +216,12 @@ becomes per-axis `end_spacing` segments, adding its own breakpoints at the zone 
 **5. Inheritance:** an axis without its own settings uses the global `h`, its own breakpoints, and
 uniform segments. This keeps "all directions the same unless stated".
 
+**6. Exact spacing (`spacing: exact`, M11).** Every cell of an axis has exactly the requested size;
+the grid starts at the low bound and reaches past the high one to whole cells (`multiple_of` rounds
+the counts up). Breakpoints, segments and refinement are refused, and `auto_snap` is ignored.
+`grid/suggest.py` offers the largest size up to the requested one that divides every distance
+from the start to a flat face, so that all flat faces fall on grid lines.
+
 ### 3.4 Inside fraction: sparse ray-interval integration (native 3D)
 
 For each cell we need `phi = |cell ∩ solid| / |cell|`. Only cells the surface cuts need real work.
@@ -390,6 +396,7 @@ frame:
   direction: [1, 0, 0]      # in-surface vector -> e1
 grid:
   h: 0.5e-3                 # global target size (m), all axes unless overridden
+  spacing: fitted           # or exact: equal cells, the box reaching past the model
   auto_snap: true           # add axis-perpendicular planar CAD faces as breakpoints
   breakpoints:
     e3: [0.002, 0.010]      # local coordinates (m) the mesh must coincide with
@@ -417,6 +424,7 @@ output:
   cgns: results/bracket.cgns
   layout: structured        # structured | unstructured | both
   ghost_layers: 0          # the solver adds its own ghost layer; set >0 to pad in the file
+  compression: none        # or gzip: far smaller files that VTK opens more slowly
 ```
 
 ## 5. Web UI (`voxelmesh_web`)
