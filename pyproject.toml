@@ -38,6 +38,9 @@ voxelmesh = "voxelmesh.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+voxelmesh_web = ["static/*.js"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

@@ -560,6 +560,10 @@ class Controller:
         """Store an uploaded file in the session directory and load it."""
         target = self.upload_dir / Path(name).name
         target.write_bytes(content)
+        self.use_upload(target)
+
+    def use_upload(self, target: Path) -> None:
+        """Load a model that has arrived in the upload folder."""
         self.state["materials"] = []  # they named the bodies of the previous file
         self.state["file_path"] = str(target)
         self.state["source"] = "file"
@@ -1583,17 +1587,20 @@ class Controller:
         api.save_project(project, result.job, result.sets, result.statistics)
         self.state["message"] = f"wrote {path} and {project}"
 
-    def cgns_bytes(self) -> bytes:
-        """CGNS file content for download."""
-        target = self.upload_dir / "download.cgns"
-        api.export(self._require_result(), str(target))
-        return target.read_bytes()
+    def download_writer(self) -> Callable[[Path], None]:
+        """A function that writes the current mesh to a file; its ending picks the format.
 
-    def compact_bytes(self) -> bytes:
-        """Compact HDF5 file content for download."""
-        target = self.upload_dir / "download.h5"
-        api.export(self._require_result(), str(target))
-        return target.read_bytes()
+        The mesh is taken now, so the file may be written on another thread.
+
+        Raises:
+            ValueError: If there is no mesh.
+        """
+        result = self._require_result()
+
+        def write(target: Path) -> None:
+            api.export(result, str(target))
+
+        return write
 
     def project_text(self) -> str:
         """Project YAML for download."""

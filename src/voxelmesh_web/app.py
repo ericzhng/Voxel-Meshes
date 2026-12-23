@@ -12,6 +12,7 @@ import asyncio
 import logging
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from trame.app import get_server
@@ -45,6 +46,7 @@ from voxelmesh_web.state import (
     formula_region,
     mesh_dimension,
 )
+from voxelmesh_web.transfer import Transfer
 from voxelmesh_web.views import (
     build_drawer,
     build_project_dialogs,
@@ -81,6 +83,7 @@ _STYLE = """
 /* The 3D canvas is cleared whenever it is resized, so the panel must not animate its width. */
 .v-navigation-drawer, .v-main { transition: none !important; }
 """
+_STATIC = Path(__file__).parent / "static"
 _FRAME_SECONDS = 0.025  # pause between the poses of a view change (about 40 per second)
 _DISPLAY_KEYS = (
     "clip_enabled",
@@ -188,7 +191,6 @@ def create_server(
         if state.busy:
             return
         session.guard(session.new_project)
-        state.upload = None
         state.dialog = ""
 
     def project_list() -> None:
@@ -211,7 +213,7 @@ def create_server(
             return
         opened: list[Any] = []
         with state:
-            state.dialog, state.upload = "", None
+            state.dialog = ""
             session.guard(lambda: opened.append(session.load_saved(name)))
         # Run the change handlers of the restored settings before meshing: they drop the mesh.
         state.flush()
@@ -342,6 +344,11 @@ def create_server(
         "reference_default": guarded(session.reset_reference),
     }
 
+    transfer = Transfer(session, state)
+    server.enable_module(
+        {"serve": {"voxelmesh_static": str(_STATIC)}, "scripts": ["voxelmesh_static/upload.js"]}
+    )
+    ctrl.on_server_bind.add(lambda bound: bound.app.add_routes(transfer.routes()))
     server.trigger("project_new")(project_new)
     server.trigger("project_open")(project_open)
     actions.update(project_list=project_list, project_save=project_save)
@@ -410,18 +417,6 @@ def create_server(
             state.formula_preview = str(exc)
             state.formula_math = ""
         shape = state.formula_shape
-
-    @state.change("upload")
-    def on_upload(upload: Any = None, **_: Any) -> None:
-        if upload:
-            file = ClientFile(upload)
-            file_name, content = file.name, file.content
-            if file_name is None or content is None:
-                state.error = "The uploaded file could not be read"
-                return
-            session.guard(lambda: session.upload(file_name, bytes(content)))
-            # Clear the input so the name is not repeated and the same file can be sent again.
-            state.upload = None
 
     @state.change("settings_upload")
     def on_settings_upload(settings_upload: Any = None, **_: Any) -> None:
@@ -520,24 +515,6 @@ def create_server(
     def on_click(selection: list[float], camera: dict[str, Any], size: list[int]) -> None:
         with state:
             on_box({"selection": selection, "camera": camera, "size": size})
-
-    @server.trigger("download_cgns")
-    def download_cgns() -> Any:
-        try:
-            return server.protocol.addAttachment(session.cgns_bytes())
-        except (OSError, ValueError) as exc:
-            with state:
-                state.error = str(exc)
-            return None
-
-    @server.trigger("download_h5")
-    def download_h5() -> Any:
-        try:
-            return server.protocol.addAttachment(session.compact_bytes())
-        except (OSError, ValueError) as exc:
-            with state:
-                state.error = str(exc)
-            return None
 
     @server.trigger("download_project")
     def download_project() -> Any:

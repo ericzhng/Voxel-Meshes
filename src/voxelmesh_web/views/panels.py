@@ -67,6 +67,19 @@ def _button(label: str, click: Any, primary: bool = False, **extra: Any) -> None
     )
 
 
+def _link(label: str, address: str, file_name: str, **extra: Any) -> None:
+    """A button that downloads what is at ``address``, a page expression."""
+    v3.VBtn(
+        label,
+        href=(address,),
+        download=file_name,
+        size="small",
+        variant="tonal",
+        classes="mr-2 mb-2",
+        **extra,
+    )
+
+
 def _heading(text: str, **extra: Any) -> None:
     html.Div(text, classes="text-overline text-medium-emphasis mt-2", **extra)
 
@@ -185,7 +198,7 @@ def _import_panel(actions: dict[str, Callable[..., Any]]) -> None:
                 style="pointer-events:none;letter-spacing:0.02em;text-transform:none",
             )
             v3.VFileInput(
-                v_model=("upload", None),
+                classes="vm-upload",
                 accept=ACCEPT,
                 clearable=False,
                 prepend_icon="",
@@ -745,8 +758,8 @@ def _save_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _check("compress", "Compress (smaller file, slower to open in ParaView)")
     _heading("Download")
     _note("{{ size_note }}", v_if="size_note")
-    _button("Mesh (CGNS)", DOWNLOAD_CGNS, disabled=("!stats.length",))
-    _button("Mesh, compact (.h5)", DOWNLOAD_H5, disabled=("!stats.length",))
+    _link("Mesh (CGNS)", DOWNLOAD_CGNS, "mesh.cgns", disabled=("!stats.length",))
+    _link("Mesh, compact (.h5)", DOWNLOAD_H5, "mesh.h5", disabled=("!stats.length",))
     _button("Project settings", DOWNLOAD_PROJECT, disabled=("!stats.length",))
     with html.Div(v_if="!hosted"):
         _heading("Save on this computer")

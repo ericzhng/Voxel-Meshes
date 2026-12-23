@@ -42,7 +42,8 @@ def session(tmp_path: Path) -> Any:
 def test_an_uploaded_model_meshes_and_downloads(session: Any) -> None:
     assert session.state["hosted"] is True
     assert session.result.mesh.n_cells == 24
-    assert session.compact_bytes()[1:4] == b"HDF"
+    session.download_writer()(session.upload_dir / "out.h5")
+    assert (session.upload_dir / "out.h5").stat().st_size > 0
     assert session.save_project("mine")
     session.new_project()
     session.load_saved("mine")

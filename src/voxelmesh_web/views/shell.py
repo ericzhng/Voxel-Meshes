@@ -15,8 +15,9 @@ from trame.widgets import client, html
 from trame.widgets import vuetify3 as v3
 
 ACCEPT = ".step,.stp,.iges,.igs,.brep,.stl,.obj,.3mf"
-DOWNLOAD_CGNS = "utils.download('mesh.cgns', trigger('download_cgns'), 'application/octet-stream')"
-DOWNLOAD_H5 = "utils.download('mesh.h5', trigger('download_h5'), 'application/octet-stream')"
+# Addresses relative to the page, so that they work behind a proxy.
+DOWNLOAD_CGNS = "`files/mesh.cgns?token=${transfer_token}`"
+DOWNLOAD_H5 = "`files/mesh.h5?token=${transfer_token}`"
 DOWNLOAD_PROJECT = "utils.download('project.yaml', trigger('download_project'), 'text/yaml')"
 # The browser reports its camera, so that a project reopens with the same view.
 CAMERA = "(trame.refs.view ? trame.refs.view.getCamera() : null)"
@@ -100,13 +101,12 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
         )
         v3.VSpacer()
         v3.VFileInput(
-            v_model=("upload", None),
             accept=ACCEPT,
             hide_input=True,
             prepend_icon="mdi-folder-open-outline",
             hide_details=True,
             density="compact",
-            classes="flex-grow-0 mr-3",
+            classes="flex-grow-0 mr-3 vm-upload",
             title="Open a model file",
         )
         v3.VBtn(
@@ -129,8 +129,8 @@ def build_toolbar(actions: dict[str, Callable[..., Any]]) -> None:
                     classes="mr-2",
                 )
             with v3.VList(density="compact"):
-                v3.VListItem(title="Mesh (CGNS)", click=DOWNLOAD_CGNS)
-                v3.VListItem(title="Mesh, compact (HDF5)", click=DOWNLOAD_H5)
+                v3.VListItem(title="Mesh (CGNS)", href=(DOWNLOAD_CGNS,), download="mesh.cgns")
+                v3.VListItem(title="Mesh, compact (HDF5)", href=(DOWNLOAD_H5,), download="mesh.h5")
                 v3.VListItem(title="Project settings (YAML)", click=DOWNLOAD_PROJECT)
                 v3.VListItem(
                     title="Save mesh on this computer...",
