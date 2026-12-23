@@ -18,6 +18,7 @@ from typing import Any
 
 import yaml
 
+from voxelmesh import limits
 from voxelmesh.units import unit_scale
 
 AXIS_NAMES = ("e1", "e2", "e3")
@@ -249,6 +250,10 @@ class MeshJob:
             if dim != 2:
                 raise ValueError("input.implicit needs input.dimension: 2")
             unit_scale(self.input.implicit.units)  # raises for an unknown unit
+            if not 1 <= self.input.implicit.resolution <= limits.MAX_IMPLICIT_RESOLUTION:
+                raise ValueError(
+                    f"input.implicit.resolution must be 1 to {limits.MAX_IMPLICIT_RESOLUTION}"
+                )
             w = self.input.implicit.window
             if len(w) != 4 or not (w[0] < w[1] and w[2] < w[3]):
                 raise ValueError("input.implicit.window must be [xmin, xmax, ymin, ymax]")
@@ -270,8 +275,10 @@ class MeshJob:
         v = self.voxelize
         if not 0.0 < v.threshold <= 1.0:
             raise ValueError("voxelize.threshold must be in (0, 1]")
-        if v.samples_per_axis < 1:
-            raise ValueError("voxelize.samples_per_axis must be >= 1")
+        if not 1 <= v.samples_per_axis <= limits.MAX_SAMPLES_PER_AXIS:
+            raise ValueError(
+                f"voxelize.samples_per_axis must be 1 to {limits.MAX_SAMPLES_PER_AXIS}"
+            )
         if v.pinch not in ("fill", "remove", "report"):
             raise ValueError("voxelize.pinch must be fill, remove or report")
         if v.leaky not in ("error", "winding"):
@@ -287,8 +294,8 @@ class MeshJob:
                 raise ValueError(f"set name {rule.name!r} must be 1-26 bytes without '/'")
         if self.output.layout not in ("structured", "unstructured", "both"):
             raise ValueError("output.layout must be structured, unstructured or both")
-        if self.output.ghost_layers < 0:
-            raise ValueError("output.ghost_layers must be >= 0")
+        if not 0 <= self.output.ghost_layers <= limits.MAX_GHOST_LAYERS:
+            raise ValueError(f"output.ghost_layers must be 0 to {limits.MAX_GHOST_LAYERS}")
         if self.output.compression not in ("none", "gzip"):
             raise ValueError("output.compression must be none or gzip")
 

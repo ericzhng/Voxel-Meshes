@@ -17,6 +17,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from voxelmesh import limits
 from voxelmesh.config import AXIS_NAMES, FrameSpec, MeshJob, RefinementSpec
 from voxelmesh.export import write_cgns
 from voxelmesh.frame import Frame
@@ -43,7 +44,7 @@ from voxelmesh.voxelize.winding import fraction_winding
 
 _log = logging.getLogger(__name__)
 
-CELL_BUDGET = 20_000_000
+CELL_BUDGET = limits.MAX_CELLS
 # Round-off allowance so a cell that is exactly at the threshold is kept.
 _KEEP_TOLERANCE = 1e-6
 
@@ -105,6 +106,7 @@ def load_geometry(job: MeshJob, check: bool = True) -> Geometry:
     if spec.implicit is not None:
         return _implicit_region(job)
     assert spec.path is not None
+    limits.check_file_size(spec.path)
     factors = np.asarray(spec.scale, dtype=np.float64)
     is_cad = Path(spec.path).suffix.lower() in CAD_SUFFIXES
     if spec.dimension == 2 and spec.slice is None and is_cad:

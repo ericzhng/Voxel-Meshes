@@ -9,12 +9,14 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
 
 import numpy as np
 from numpy.typing import NDArray
 
+from voxelmesh import limits
 from voxelmesh.geometry.model import TriSurface
 from voxelmesh.units import unit_scale
 
@@ -56,8 +58,27 @@ def _model_part(archive: zipfile.ZipFile) -> str:
     return "3D/3dmodel.model"
 
 
+@dataclass
+class _Budget:
+    """Meshes and triangles placed so far; components can multiply them without bound."""
+
+    parts: int = 0
+    triangles: int = 0
+
+    def add(self, triangles: int) -> None:
+        self.parts += 1
+        self.triangles += triangles
+        if self.parts > limits.MAX_3MF_PARTS:
+            raise ValueError(f"3MF places more than {limits.MAX_3MF_PARTS} meshes")
+        limits.check_triangles(self.triangles)
+
+
 def _object_meshes(
-    objects: dict[str, ElementTree.Element], key: str, matrix: NDArray[np.float64], depth: int
+    objects: dict[str, ElementTree.Element],
+    key: str,
+    matrix: NDArray[np.float64],
+    depth: int,
+    budget: _Budget,
 ) -> list[Mesh]:
     if depth > _MAX_DEPTH:
         raise ValueError("3MF components are nested too deeply or recursive")
@@ -67,7 +88,7 @@ def _object_meshes(
         out: list[Mesh] = []
         for part in element.iterfind(f"{_NS}components/{_NS}component"):
             child = _transform(part.get("transform")) @ matrix
-            out += _object_meshes(objects, part.attrib["objectid"], child, depth + 1)
+            out += _object_meshes(objects, part.attrib["objectid"], child, depth + 1, budget)
         return out
     v = np.array(
         [
@@ -83,6 +104,7 @@ def _object_meshes(
         ],
         dtype=np.int64,
     ).reshape(-1, 3)
+    budget.add(len(f))
     if np.linalg.det(matrix[:3, :3]) < 0:  # mirrored: keep normals outward
         f = f[:, ::-1]
     return [(v @ matrix[:3, :3] + matrix[3, :3], f)]
@@ -111,9 +133,10 @@ def read_3mf(path: Path | str) -> TriSurface:
         objects = {o.attrib["id"]: o for o in root.iterfind(f"{_NS}resources/{_NS}object")}
         vertices, triangles, tags = [], [], []
         offset = 0
+        budget = _Budget()
         for tag, item in enumerate(root.iterfind(f"{_NS}build/{_NS}item"), 1):
             matrix = _transform(item.get("transform"))
-            for v, f in _object_meshes(objects, item.attrib["objectid"], matrix, 0):
+            for v, f in _object_meshes(objects, item.attrib["objectid"], matrix, 0, budget):
                 vertices.append(v * scale)
                 triangles.append(f + offset)
                 tags.append(np.full(len(f), tag))

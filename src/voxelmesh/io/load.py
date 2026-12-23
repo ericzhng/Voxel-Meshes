@@ -10,6 +10,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 
 from pathlib import Path
 
+from voxelmesh import limits
 from voxelmesh.geometry.model import TriSurface
 from voxelmesh.geometry.validate import is_planar
 from voxelmesh.io.cad import SUFFIXES as CAD_SUFFIXES
@@ -39,6 +40,7 @@ def detect_dimension(
         FileNotFoundError: If the file does not exist.
     """
     path = Path(path)
+    limits.check_file_size(path)
     if path.suffix.lower() in CAD_SUFFIXES and path.is_file() and cad_has_solids(path, units):
         return 3
     return 2 if is_planar(load_surface(path, units, chord_tolerance)) else 3
@@ -65,12 +67,16 @@ def load_surface(
     suffix = path.suffix.lower()
     if not path.is_file():
         raise FileNotFoundError(path)
+    limits.check_file_size(path)
     if suffix in CAD_SUFFIXES:
-        return read_cad(path, units, chord_tolerance)
-    if suffix == ".stl":
-        return read_stl(path, units)
-    if suffix == ".obj":
-        return read_obj(path, units)
-    if suffix == ".3mf":
-        return read_3mf(path)
-    raise ValueError(f"unsupported format {suffix!r}; supported: {', '.join(SUPPORTED)}")
+        surface = read_cad(path, units, chord_tolerance)
+    elif suffix == ".stl":
+        surface = read_stl(path, units)
+    elif suffix == ".obj":
+        surface = read_obj(path, units)
+    elif suffix == ".3mf":
+        surface = read_3mf(path)
+    else:
+        raise ValueError(f"unsupported format {suffix!r}; supported: {', '.join(SUPPORTED)}")
+    limits.check_triangles(len(surface.triangles))
+    return surface
