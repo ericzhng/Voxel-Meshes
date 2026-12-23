@@ -1,11 +1,10 @@
 # Voxel Meshes: Implementation Plan
 
-Status: M0 to M9 implemented on 2026-12-19 and reviewed against this plan on 2026-12-21: the
-local gate is green (ruff, mypy --strict, pytest). M10 to M12 followed on 2026-12-23. Open items
-and deviations are in §10. Python first;
-performance-critical kernels designed for a later C++ port ([KERNELS.md](KERNELS.md)). This file
-is the single plan of record; the milestones after M9 are detailed in
-[ROADMAP.md](ROADMAP.md).
+Status (2026-12-23): M0 to M16 are implemented. Two acceptance conditions of
+[ROADMAP.md](ROADMAP.md) are still open: CI has not passed on the three systems, and the hosted
+app has not run on a server (§10). Python first; performance-critical kernels are compiled with
+Numba and keep a later C++ port possible ([KERNELS.md](KERNELS.md)). This file is the single plan
+of record; the milestones after M9 are detailed in the roadmap.
 
 ## 1. Goal
 
@@ -71,51 +70,33 @@ Rules:
 
 ```
 src/voxelmesh/
-  __init__.py
-  api.py               # stable facade used by CLI and web UI
-  config.py            # dataclasses: MeshJob, FrameSpec, SpacingSpec, SetRule; YAML load/validate
-  units.py             # unit-name -> metre scale
-  expr.py              # safe expression parser (AST whitelist; never eval()), for h(s) and f(x, y)
-  geometry/
-    model.py           # TriSurface (V,3)/(F,3) + face_tag (F,); PolyRegion (loops) + edge_tag
-    validate.py        # watertightness, orientation, degenerate faces
-    implicit.py        # f(x, y) <= 0 region -> PolyRegion (marching squares + bisection)
-    section.py         # 2D: planar CAD face / planar surface extraction, or slice by a plane
-    features.py        # planar faces / straight edges perpendicular to an axis (auto-snap)
-  io/
-    cad.py             # STEP/IGES/BREP via gmsh + OpenCASCADE -> tessellation with CAD face tags
-    stl.py, obj.py     # tessellated readers (meshio or small native readers)
-    threemf.py         # 3MF via zipfile + xml.etree (stdlib); honours build transforms, units
-    project.py         # save/load project (job + resolved sets) as YAML
-  frame.py             # Frame: orthonormal axes; to_local / to_global; bounds in frame
-  grid/
-    breakpoints.py     # forced node coordinates: bounds, user lines/planes, auto-snap features
-    spacing.py         # per-segment distributions: uniform, end_spacing (Vinokur), size_function
-    refinement.py      # distance-based refinement zones -> per-axis target size
-    grid.py            # RectilinearGrid: node coordinates per axis, cell sizes, optional ghost layers
-  voxelize/
-    overlap.py         # triangle/segment vs. cell overlap (SAT), cut-cell detection
-    rays.py            # ray/triangle and ray/segment crossings, vectorized
-    fraction.py        # sparse ray-interval inside fraction per cell
-  mesh/
-    voxel_mesh.py      # VoxelMesh: cell/node masks, fraction field, IJK indexing
-    pinch.py           # detect and fill edge/vertex-only contacts
-    topology.py        # boundary faces/edges, connectivity components
-  sets/
-    named_set.py       # NamedSet(kind=node|edge|face, ids, source_rule)
-    selectors.py       # box, plane side, normal cone, sphere, CAD-face tag, frame-bound faces, ids
-  export/
-    cgns_structured.py   # structured zone + masks (default layout)
-    cgns_unstructured.py # HEXA_8 / QUAD_4 zone with explicit connectivity (optional)
-    cgns_read.py         # minimal reader for round-trip tests
-  stats.py             # counts, volumes, size/aspect/grading statistics
+  api.py               # stable facade used by the CLI and the web UI
+  cli.py, __main__.py  # `voxelmesh run job.yaml -o out.cgns`
+  config.py            # dataclasses: MeshJob and its parts; YAML load/validate/dump
   pipeline.py          # run(job) -> MeshResult
-  cli.py               # `voxelmesh run job.yaml -o out.cgns`
+  frame.py             # Frame: orthonormal axes; to_local / to_global
+  expr.py              # safe expression parser (AST whitelist; never eval()), for h(s) and f(x, y)
+  units.py, limits.py, stats.py, examples.py
+  compiled.py          # chooses the Numba kernels (_kernels.py) or the NumPy reference
+  geometry/            # model (TriSurface), region (PolyRegion), implicit, section (plane cuts),
+                       # features (auto-snap), validate, shapes
+  io/                  # load (by suffix), cad (gmsh/OpenCASCADE), stl, obj, threemf, project
+  grid/                # breakpoints, spacing, refinement, grid, suggest
+  voxelize/            # rays, fraction (3D), fraction2d, winding, materials, thickness, distance
+  mesh/                # voxel_mesh, pinch, topology, thin
+  sets/                # named_set, selectors
+  export/              # cgns_write, cgns_nodes, cgns_read, fields (.h5 / .npz)
 src/voxelmesh_web/
-  app.py               # trame server entry point: `python -m voxelmesh_web`
+  app.py, __main__.py  # trame server: `python -m voxelmesh_web`
+  controller.py        # UI actions, without widgets
   state.py             # UI state <-> MeshJob mapping
-  views/               # import, frame, grid, sets, results panels
-  render.py            # Geometry / VoxelMesh -> pyvista datasets
+  views/               # start page, shell (toolbar, view, status bar), panels (tree and forms)
+  render.py, merge.py, plots.py, mathml.py     # what is drawn
+  picking.py, snapping.py, gridlines.py, forms.py  # picking, grid planes, rule and zone forms
+  estimate.py, snippets.py                     # cost before meshing, reading examples
+  jobs.py, transfer.py, workspace.py, project.py   # worker process, HTTP files, folders
+  static/              # upload and copy scripts, example pictures
+deploy/                # container image and server setup (HOSTING.md)
 ```
 
 ## 3. Core algorithms
@@ -153,12 +134,12 @@ boundary segment):
 ### 3.2 Reference frame (orientation only)
 
 The frame only says which directions the voxel axes run in. It does not change how voxels are
-computed.
+computed. The job holds the two vectors below; the web page derives them from a reference plane or
+line (§5).
 
 - **3D:** reference surface given by its normal `n` and one in-surface vector `d`:
   `e3 = n / |n|`, `e1 = normalize(d - (d.e3) e3)`, `e2 = e3 x e1` (right-handed).
-  - Presets: XY/YZ/ZX.
-  - Or "pick a planar CAD face": its normal, plus one of its straight edges as `d`.
+  - Presets XY/YZ/ZX are the starting planes of the web page.
 - **2D:** reference line direction `d` in the face plane: `e1 = d`, and `e2` = the in-plane normal
   (right-handed with the plane normal).
 - Grid bounds are the min/max of the geometry projected to `(e1, e2[, e3])`. They are always grid
@@ -431,6 +412,7 @@ frame:
 grid:
   h: 0.5e-3                 # global target size (m), all axes unless overridden
   spacing: fitted           # or exact: equal cells, the box reaching past the model
+  multiple_of: 8            # exact spacing only: round the cell counts up
   auto_snap: true           # add axis-perpendicular planar CAD faces as breakpoints
   breakpoints:
     e3: [0.002, 0.010]      # local coordinates (m) the mesh must coincide with
@@ -473,29 +455,35 @@ pure Python, the server renders with VTK, and picking and widgets are built in. 
 `MeshJob` and calls `voxelmesh.api`. A REST/JS front end could replace it later without touching
 the core.
 
-Panels (left drawer, 3D view right):
+A start page offers a model file, a 2D formula, a project or a pictured example. With a model open,
+a tree on the left leads through the steps and the 3D view is on the right. The view shows the
+model in the steps before meshing, and the mesh from "Meshing" on.
 
-1. **Import:** upload or choose a file, set units and 2D/3D, show the model with CAD face colours,
-   bounds, triangle count and a watertightness badge. For 2D, pick a planar CAD face, or enter
-   `f(x, y)` and a window (the contour is previewed live).
-2. **Frame:** XY/YZ/ZX presets, numeric normal and in-surface vector, or "pick a planar face" /
-   "pick an edge" for the direction. The frame triad and the grid bounding box are drawn live.
-3. **Grid:**
-   - Global `h` and an "auto-snap to CAD faces" toggle.
-   - Partition lines/planes: add numerically, or pick a face to snap. Drawn as translucent planes.
-   - Per-axis segment editor (uniform, end spacing, size function).
-   - Refinement zones.
-   - A 1D preview plots cell size along each axis, and cell counts are estimated before meshing
-     (warning above a cell budget).
-4. **Apply:** threshold, samples and pinch mode; runs in a background thread with a progress bar.
-5. **Result:**
-   - Voxel view with fraction colouring, highlighted pinch-filled cells, a clip plane and an
-     optional geometry overlay.
-   - Statistics card: cells, nodes, boundary faces, filled pinches, volume error, grading.
-6. **Sets:** create a set from a rule form or from interactive cell/face/point picking (single and
-   rubber-band). Sets are listed with colour, count, rename and delete.
-7. **Save:** CGNS (layout selectable; ghost layers optional) download or save to disk, plus the project
-   YAML (job + sets).
+1. **Geometry:** upload or replace the model; CAD chord tolerance; a watertightness check; a 2D
+   plane cut of a solid or a face of a flat CAD file; or a formula shape or `f(x, y)` in a drawing
+   area, previewed as typeset maths. Files without units (STL, OBJ, BREP) are read as millimetres
+   and the Scale button on the view rescales the model per axis;
+   choosing the unit itself is only possible in a job file.
+2. **Materials** (several solids only): name each body; equal names make one material.
+3. **Reference plane:** the model never turns. In 3D, start from the xy, yz or xz plane, tilt it
+   about one of its axes, then turn the dotted meshing direction within it from axis 1 or 2. In 2D,
+   turn a reference line from the x or y axis. A colour key names what is drawn, the reference can
+   be hidden, and "Default" resets it. (This replaced picking a face or edge for the direction.)
+4. **Grid:** cells "fitted to the model" or "exactly equal" with a suggested size; size or count;
+   auto-snap; a plot of cell sizes; fixed planes and lines, typed or picked on the model.
+   **Segments** give a region uniform, graded or `h(s)` spacing; **Refinement** zones are a plane,
+   a box or CAD faces.
+5. **Meshing:** keep threshold, pinch mode and rays per cell; the cells, memory, time and file
+   sizes to expect, and a warning for thin walls; progress and Cancel.
+6. **Results:** statistics; colour by material or inside fraction; highlight gap-filled cells and
+   thin walls. The view has a clip plane, representations and a geometry overlay.
+7. **Sets:** pick in the view (click or rubber band) or create from a rule; one patch per CAD
+   face; rename, delete, colour and count.
+8. **Export:** CGNS (layout, ghost layers, compression), `.h5` or `.npz` (with distances), each
+   with a reading example to copy; the project settings; saving to disk when not hosted.
+
+**Hosted mode** (`VOXELMESH_HOSTED=1`): no typed server paths; uploads and downloads go over HTTP;
+meshing and CAD import run in a worker process with a time limit.
 
 ## 6. Milestones
 
@@ -603,7 +591,7 @@ Where the code differs from the text above:
 | §3.7 | Edge sets are `ZoneSubRegion_t` node pairs (`GridLocation = Vertex`) | A structured zone has no edge indices |
 | §3.7 | The structured layout repeats each named set as a small unstructured zone in the base `FaceSets`, `EdgeSets` or `NodeSets`; a node is a segment of zero length | VTK and ParaView skip `PointList` boundary conditions of a structured zone, and `PointList` is what the solver reads |
 | §3.1 | Leaky 3D surfaces raise by default; `voxelize.leaky: winding` opts into the fallback | Never mesh a damaged model silently |
-| §5 | Segment and refinement editors are add/remove forms; set rules take a YAML value | Smaller UI, full selector coverage |
+| §5 | Segment, refinement and set rule editors are add/remove forms with fields, no YAML | M16 |
 
 Open items:
 
@@ -612,10 +600,12 @@ Open items:
   face patches inside the box ("not boundary elements", expected for a masked structured grid);
   custom field names; missing dimensional exponents; no family name on the zone; and a zero Z
   range in 2D.
-- CI first ran on GitHub on 2026-12-22 and failed in the type check: it installs newer numpy and
-  vtk stubs than `env_api` has. With pyvista 0.49 the web view also failed to update some actors.
-  Both are fixed (2026-12-23) and were checked here with CI's package versions on Windows; CI has
-  not yet run with the fixes. The macOS jobs got no runner from GitHub.
+- CI does not pass yet. The runs on `main` stop in the type check, because CI installs newer numpy
+  and vtk stubs than `env_api` has; the macOS jobs got no runner from GitHub. The fixes are on
+  `feat/hosted-fd` and pass with CI's package versions on Windows, but that branch is not pushed.
+- The hosted app has not run on a server: nothing in `deploy/` has been built or started. The
+  checklist is in [HOSTING.md](HOSTING.md#check-after-installing).
+- Server memory during a very large download (500 MB, ROADMAP M15) has not been measured.
 - CGNS compression (`output.compression: gzip`) is off by default. `cgnscheck`, our reader and
   VTK read the files, but VTK opens a chunked file, compressed or not, 15 to 30 times more
   slowly than a contiguous one.

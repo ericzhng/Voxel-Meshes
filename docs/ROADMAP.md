@@ -1,9 +1,9 @@
 # Voxel Meshes: a hosted app with grids made for finite differences
 
 Status: agreed on 2026-12-23. This file details milestones M10 to M16, which follow M0 to M9 of
-[PLAN.md](PLAN.md). M10 to M16 are implemented. M10 still waits for a CI run on GitHub, and the
-server setup of M15 ([HOSTING.md](HOSTING.md)) has not been run yet. The findings below are as
-measured before the work.
+[PLAN.md](PLAN.md). M10 to M16 are implemented. Open: CI has not passed on the three systems (M10),
+and the server setup of M15 ([HOSTING.md](HOSTING.md)) has not been run (§10 of the plan). The
+findings below are as measured before the work.
 
 ## Context
 
