@@ -227,10 +227,14 @@ class SetRule:
 
 @dataclass
 class OutputSpec:
-    """CGNS export settings.
+    """Export settings.
 
     Attributes:
-        cgns: Output file.
+        cgns: Output file. Ending in ``.h5``, ``.hdf5`` or ``.npz`` it is a compact array file
+            (``docs/FORMAT.md``); otherwise CGNS, which the next four settings describe.
+        distances: Put the distances to the true surface into a compact file.
+        distance_band: Cells of signed distance on each side of the surface; with more than 0,
+            the distances are included.
         layout: ``"structured"``, ``"unstructured"`` or ``"both"``.
         ghost_layers: Layers of void cells added around the box.
         auto_patches: Add one face set per CAD face.
@@ -243,6 +247,8 @@ class OutputSpec:
     ghost_layers: int = 0
     auto_patches: bool = False
     compression: str = "none"
+    distances: bool = False
+    distance_band: int = 0
 
 
 @dataclass
@@ -340,6 +346,8 @@ class MeshJob:
             raise ValueError("output.layout must be structured, unstructured or both")
         if not 0 <= self.output.ghost_layers <= limits.MAX_GHOST_LAYERS:
             raise ValueError(f"output.ghost_layers must be 0 to {limits.MAX_GHOST_LAYERS}")
+        if not 0 <= self.output.distance_band <= limits.MAX_DISTANCE_BAND:
+            raise ValueError(f"output.distance_band must be 0 to {limits.MAX_DISTANCE_BAND}")
         if self.output.compression not in ("none", "gzip"):
             raise ValueError("output.compression must be none or gzip")
 

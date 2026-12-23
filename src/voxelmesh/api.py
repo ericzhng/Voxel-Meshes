@@ -9,7 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 from voxelmesh.config import MeshJob, job_from_dict, job_to_dict, load_job, save_job
-from voxelmesh.export import read_cgns
+from voxelmesh.export import read_cgns, read_fields
 from voxelmesh.frame import Frame
 from voxelmesh.geometry.features import snap_coordinates
 from voxelmesh.geometry.model import Solid, TriSurface
@@ -34,6 +34,7 @@ from voxelmesh.pipeline import (
     material_table,
     run,
     suggest_size,
+    surface_distances,
     update_sets,
 )
 from voxelmesh.sets import NamedSet
@@ -69,11 +70,13 @@ __all__ = [
     "make_grid",
     "material_table",
     "read_cgns",
+    "read_fields",
     "run",
     "save_job",
     "save_project",
     "snap_coordinates",
     "suggest_size",
+    "surface_distances",
     "thin_cells",
     "update_sets",
 ]

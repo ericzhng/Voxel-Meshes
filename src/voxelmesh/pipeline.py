@@ -15,11 +15,12 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import yaml
 from numpy.typing import NDArray
 
 from voxelmesh import limits
-from voxelmesh.config import AXIS_NAMES, FrameSpec, MeshJob, RefinementSpec
-from voxelmesh.export import write_cgns
+from voxelmesh.config import AXIS_NAMES, FrameSpec, MeshJob, RefinementSpec, job_to_dict
+from voxelmesh.export import FIELD_SUFFIXES, mesh_fields, write_cgns, write_fields
 from voxelmesh.frame import Frame
 from voxelmesh.geometry.features import snap_coordinates
 from voxelmesh.geometry.implicit import TAG_NAMES, implicit_loops
@@ -40,6 +41,8 @@ from voxelmesh.sets import NamedSet, resolve_sets
 from voxelmesh.stats import mesh_statistics
 from voxelmesh.units import unit_scale
 from voxelmesh.voxelize import fraction_3d
+from voxelmesh.voxelize.distance import SurfaceDistances
+from voxelmesh.voxelize.distance import surface_distances as _surface_distances
 from voxelmesh.voxelize.fraction2d import fraction_2d
 from voxelmesh.voxelize.materials import (
     SolidFractions,
@@ -457,8 +460,48 @@ def update_sets(result: MeshResult, job: MeshJob) -> MeshResult:
     return replace(result, job=job, sets=sets, statistics=statistics)
 
 
+def surface_distances(result: MeshResult, band: int = 0) -> SurfaceDistances:
+    """Distances from the cell centres to the true surface, in the grid frame.
+
+    Args:
+        result: A finished run.
+        band: Cells of signed distance on each side of the surface; 0 for none.
+
+    Returns:
+        See :class:`voxelmesh.voxelize.distance.SurfaceDistances`. With several materials its
+        ``material`` uses their numbers, otherwise 1 inside.
+
+    Raises:
+        ValueError: If the surface is not closed (a winding-number mesh), or the band is out of
+            range.
+    """
+    if not 0 <= band <= limits.MAX_DISTANCE_BAND:
+        raise ValueError(f"the distance band must be 0 to {limits.MAX_DISTANCE_BAND} cells")
+    geometry, mesh = result.geometry, result.mesh
+    local = mesh.frame.to_local(geometry.vertices)
+    _, number = material_table(result.job, geometry)
+    if isinstance(geometry, TriSurface):
+        if not geometry.solids and not check_surface(geometry).watertight:
+            raise ValueError("distances need a watertight surface")
+        bodies = [(s.triangles, s.face_tag) for s in geometry.solids] or [
+            (geometry.triangles, geometry.face_tag)
+        ]
+    else:
+        bodies = [(s.segments, s.edge_tag) for s in geometry.solids] or [
+            (geometry.segments, geometry.edge_tag)
+        ]
+    return _surface_distances(
+        local,
+        [pieces for pieces, _ in bodies],
+        [tags for _, tags in bodies],
+        number or [1],
+        mesh.grid.nodes,
+        band,
+    )
+
+
 def export(result: MeshResult, path: str | None = None) -> str:
-    """Write the CGNS file of a result.
+    """Write the mesh of a result: a CGNS file, or a compact ``.h5``/``.npz`` file by ending.
 
     Args:
         result: A finished run.
@@ -474,6 +517,13 @@ def export(result: MeshResult, path: str | None = None) -> str:
     target = path or output.cgns
     if not target:
         raise ValueError("no output file: set output.cgns or pass a path")
+    if Path(target).suffix.lower() in FIELD_SUFFIXES:
+        distances = None
+        if output.distances or output.distance_band:
+            distances = surface_distances(result, output.distance_band)
+        job = yaml.safe_dump(job_to_dict(result.job), sort_keys=False)
+        write_fields(target, mesh_fields(result.mesh, result.sets, job, distances))
+        return target
     write_cgns(
         target,
         result.mesh,

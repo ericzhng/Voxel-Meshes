@@ -21,9 +21,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run ``voxelmesh run job.yaml [-o out.cgns]``; returns the exit code."""
     parser = argparse.ArgumentParser(prog="voxelmesh", description="Voxel mesh generator.")
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="mesh a YAML job and write CGNS")
+    run = commands.add_parser("run", help="mesh a YAML job and write the result")
     run.add_argument("job", help="YAML job file")
-    run.add_argument("-o", "--output", help="CGNS file, overrides output.cgns")
+    run.add_argument("-o", "--output", help=".cgns, .h5 or .npz file, overrides output.cgns")
     run.add_argument("-v", "--verbose", action="store_true", help="log progress")
     args = parser.parse_args(argv)
     logging.basicConfig(
