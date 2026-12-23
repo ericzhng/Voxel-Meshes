@@ -97,6 +97,19 @@ def _two_bodies(occ: Any) -> None:
     occ.addSphere(100, 25, 25, 25)
 
 
+def _two_layer_slab(occ: Any) -> None:
+    # Fragmenting gives the two solids one shared face, as an assembly does.
+    lower = occ.addBox(0, 0, 0, 100, 100, 8)
+    upper = occ.addBox(0, 0, 8, 100, 100, 12)
+    occ.fragment([(3, lower)], [(3, upper)])
+
+
+def _fibre_in_matrix(occ: Any) -> None:
+    matrix = occ.addBox(0, 0, 0, 100, 100, 50)
+    fibre = occ.addCylinder(50, 50, 0, 0, 0, 50, 20)
+    occ.fragment([(3, matrix)], [(3, fibre)])
+
+
 def _annulus(occ: Any) -> None:
     outer = occ.addDisk(0, 0, 0, 50, 50)
     inner = occ.addDisk(0, 0, 0, 25, 25)
@@ -137,6 +150,8 @@ MODELS: dict[str, tuple[int, Callable[[Any], object], float | None]] = {
     "cube_with_hole": (3, _cube_with_hole, 1e6 - math.pi * 25**2 * 100),
     "plate_with_holes": (3, _plate_with_holes, (120 * 80 - 4 * math.pi * 8**2) * 10),
     "two_bodies": (3, _two_bodies, 50**3 + 4 / 3 * math.pi * 25**3),
+    "two_layer_slab": (3, _two_layer_slab, 100 * 100 * 20),
+    "fibre_in_matrix": (3, _fibre_in_matrix, 100 * 100 * 50),
     "square_2d": (2, lambda occ: occ.addRectangle(0, 0, 0, 100, 100), 1e4),
     "rectangle_2d": (2, lambda occ: occ.addRectangle(0, 0, 0, 100, 60), 6000.0),
     "circle_2d": (2, lambda occ: occ.addDisk(0, 0, 0, 50, 50), math.pi * 50**2),
