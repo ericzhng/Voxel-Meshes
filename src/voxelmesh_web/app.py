@@ -461,7 +461,9 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
             build_drawer(actions)
         with (
             v3.VMain(),
-            html.Div(style="position:relative;width:100%;height:calc(100vh - 78px)"),
+            html.Div(
+                id="view-area", style="position:relative;width:100%;height:calc(100vh - 78px)"
+            ),
         ):
             build_view_tools(actions)
             build_view_overlays()

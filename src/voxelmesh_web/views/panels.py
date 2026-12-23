@@ -633,14 +633,35 @@ _RESIZE_SCRIPT = """
   let drag = false, width = start;
   const guide = () => document.getElementById("drawer-guide");
   const limit = (x) => Math.min(Math.max(x, least), window.innerWidth * 0.6);
-  const apply = (w) => {
+  // Resizing clears the canvas, and the view draws it again a moment later. A snapshot of the view
+  // is laid over the old area until then, so that nothing blinks.
+  const freeze = async (view) => {
+    const canvas = document.querySelector("#view-area canvas");
+    if (!canvas || !view || !view.captureImage) return null;
+    try {
+      const blob = await view.captureImage();
+      const rect = canvas.getBoundingClientRect();
+      const host = canvas.parentElement.getBoundingClientRect();
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(blob);
+      await img.decode();  // ready to paint in the very next frame
+      img.style.cssText = "position:absolute;pointer-events:none;z-index:0;max-width:none;" +
+        "left:" + (rect.left - host.left) + "px;top:" + (rect.top - host.top) + "px;" +
+        "width:" + rect.width + "px;height:" + rect.height + "px";
+      canvas.parentElement.appendChild(img);
+      return img;
+    } catch (err) {
+      return null;
+    }
+  };
+  const apply = async (w) => {
     const t = window.trame;
+    const view = t && t.refs && t.refs.view;
+    const img = await freeze(view);
     if (t && t.state) t.state.set("drawer_width", Math.round(w));
-    // The view watches its own size; this only makes sure it draws again afterwards.
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const view = t && t.refs && t.refs.view;
-      if (view && view.resize) view.resize();
-    }));
+    if (!img) return;
+    // The view watches its own size and draws again right after; then drop the snapshot.
+    setTimeout(() => { URL.revokeObjectURL(img.src); img.remove(); }, 400);
   };
   document.addEventListener("mousedown", (e) => {
     if (!e.target || e.target.id !== "drawer-handle") return;
