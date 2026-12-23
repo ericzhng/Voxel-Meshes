@@ -95,6 +95,13 @@ def _plane(
     return pv.PolyData(frame.to_global(ends), lines=[2, 0, 1])
 
 
+def _corners(low: NDArray[np.float64], high: NDArray[np.float64]) -> NDArray[np.float64]:
+    """The 8 corners ``(8, 3)`` of a box."""
+    return np.array(
+        [[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+    )
+
+
 def _dashed(start: NDArray[np.float64], end: NDArray[np.float64], dashes: int = 30) -> pv.PolyData:
     """A dotted line from ``start`` to ``end``: ``dashes`` short segments with gaps between."""
     points = start + (end - start) * np.linspace(0.0, 1.0, 2 * dashes)[:, None]
@@ -493,6 +500,8 @@ class Scene:
         grid: api.RectilinearGrid,
         breakpoints: dict[str, list[float]],
         guides: tuple[NDArray[np.float64] | None, NDArray[np.float64]] | None = None,
+        cover: NDArray[np.float64] | None = None,
+        plane_axis: NDArray[np.float64] | None = None,
     ) -> None:
         """The reference, and translucent planes at the fixed grid lines of a 3D mesh.
 
@@ -503,6 +512,10 @@ class Scene:
         ``guides`` adds the two axes that define the reference, through its centre: the global
         axis the plane is tilted about (blue, 3D only) and the axis the direction starts along
         (green), given as global unit vectors.
+
+        ``cover`` gives the global points ``(N, 3)`` (m) that the 3D reference plane centres on and
+        reaches beyond (default: the grid box). ``plane_axis`` is the first axis of the tilted
+        plane (a global unit vector, default ``e1``) that the drawn rectangle is aligned to.
         """
         dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
@@ -513,29 +526,44 @@ class Scene:
                 for number, value in enumerate(values):
                     shape = _plane(frame, low, high, a, value)
                     self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
-        a = dim - 1  # perpendicular to e3 (3D) or e2 (2D): the line or plane is along e1
         if dim == 3:
-            # Larger than the grid box, so the plane reaches out past the model's surface.
-            margin = _REFERENCE_MARGIN * (high - low)
-            margin[a] = 0.0
-            wide_low, wide_high = low - margin, high + margin
+            # The plane belongs to the reference plane alone: it is built from the tilted axes of
+            # that plane and centred on the model, so neither the start axis nor the angle of the
+            # meshing direction moves it. It reaches beyond the model's surface.
+            points = cover if cover is not None else frame.to_global(_corners(low, high))
+            centre = 0.5 * (points.min(axis=0) + points.max(axis=0))
+            rel = points - centre
+            scale = 1.0 + 2.0 * _REFERENCE_MARGIN
+            normal = frame.axes[2]
+            first = frame.axes[0] if plane_axis is None else plane_axis
+            second = np.cross(normal, first)
+            half_a = scale * float(np.abs(rel @ first).max())
+            half_b = scale * float(np.abs(rel @ second).max())
+            corners = np.array(
+                [
+                    centre - half_a * first - half_b * second,
+                    centre + half_a * first - half_b * second,
+                    centre + half_a * first + half_b * second,
+                    centre - half_a * first + half_b * second,
+                ]
+            )
             self._put(
                 "reference3",
-                _plane(frame, wide_low, wide_high, a, 0.5 * (low[a] + high[a])),
+                pv.PolyData(corners, faces=[4, 0, 1, 2, 3]),
                 color=_REFERENCE_COLOR,
                 lighting=False,
                 opacity=0.3,
             )
-            mid = 0.5 * (low + high)
-            ends = frame.to_global(
-                np.array([[wide_low[0], mid[1], mid[2]], [wide_high[0], mid[1], mid[2]]])
-            )
+            along = frame.axes[0]
+            half_e1 = scale * float(np.abs(rel @ along).max())
+            ends = np.array([centre - half_e1 * along, centre + half_e1 * along])
+            half = 0.75 * float(np.max(np.ptp(points, axis=0)))
         else:
             ends = frame.to_global(np.array([[low[0], low[1]], [high[0], low[1]]]))
-        if guides is not None:
-            tilt_axis, start_axis = guides
             centre = frame.to_global((0.5 * (low + high))[None])[0]
             half = 0.75 * float(np.max(high - low))
+        if guides is not None:
+            tilt_axis, start_axis = guides
             for name, vector, color in (
                 ("reference_tilt", tilt_axis, _TILT_COLOR),
                 ("reference_start", start_axis, _START_COLOR),

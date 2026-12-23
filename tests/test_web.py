@@ -1285,3 +1285,26 @@ def test_start_axis_items_are_numbered() -> None:
 
     assert [i["title"] for i in REFERENCE_LINE_ITEMS["xy"]] == ["1 (x axis)", "2 (y axis)"]
     assert [i["value"] for i in REFERENCE_LINE_ITEMS["zx"]] == ["z", "x"]
+
+
+def test_meshing_direction_moves_only_its_line_not_the_plane(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    session.state.update(ref_plane="xy", ref_tilt_axis="y", ref_tilt="30", node="frame")
+
+    def drawn() -> tuple[Any, Any]:
+        actors = session.scene.plotter.renderer.actors
+        plane = np.array(actors["reference3"].mapper.dataset.points)
+        line = np.array(actors["reference_e1"].mapper.dataset.points)
+        return plane, line
+
+    session.state.update(ref_line="x", ref_spin="0")
+    session.redraw()
+    plane, line = drawn()
+    for change in ({"ref_spin": "35"}, {"ref_line": "y"}, {"ref_line": "x", "ref_spin": "-70"}):
+        session.state.update(change)
+        session.redraw()
+        again, moved = drawn()
+        np.testing.assert_allclose(again, plane, atol=1e-12)  # the plane is untouched
+        assert not np.allclose(moved, line)  # the dotted line is what turned
+    # The plane is centred on the model and still cuts through it.
+    np.testing.assert_allclose(plane.mean(axis=0), [0.02, 0.015, 0.01], atol=1e-9)

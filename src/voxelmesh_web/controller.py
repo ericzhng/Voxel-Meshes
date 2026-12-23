@@ -40,6 +40,7 @@ from voxelmesh_web.state import (
     job_from_state,
     mesh_dimension,
     parse_numbers,
+    reference_frame,
     reference_guides,
     state_from_job,
     to_mm,
@@ -244,7 +245,12 @@ class Controller:
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
                     self.scene.show_frame(
-                        frame, grid, job.grid.breakpoints, self._reference_guides(frame)
+                        frame,
+                        grid,
+                        job.grid.breakpoints,
+                        self._reference_guides(frame),
+                        self.geometry.vertices,
+                        self._plane_axis(frame),
                     )
             except ValueError as exc:  # incomplete form while typing
                 _log.debug("no grid preview: %s", exc)
@@ -325,6 +331,22 @@ class Controller:
             return api.make_frame(spec, self.geometry)
         except ValueError:  # e.g. a 2D plane that does not contain the base axis
             return frame
+
+    def _plane_axis(self, frame: api.Frame) -> NDArray[np.float64] | None:
+        """First axis of the tilted reference plane, whatever the start axis and angle are."""
+        if frame.dimension != 3:
+            return None
+        first = str(self.state["ref_plane"])[:1]
+        _, direction = reference_frame(
+            {
+                "ref_plane": self.state["ref_plane"],
+                "ref_tilt_axis": self.state["ref_tilt_axis"],
+                "ref_line": first,
+                "ref_tilt": self.state["ref_tilt"],
+                "ref_spin": "0",
+            }
+        )
+        return np.array(direction)
 
     def _reference_guides(
         self, frame: api.Frame
