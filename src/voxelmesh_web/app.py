@@ -28,6 +28,7 @@ from voxelmesh_web.mathml import to_mathml
 from voxelmesh_web.render import CameraState, Scene
 from voxelmesh_web.state import (
     FORMULA_KEYS,
+    REFERENCE_TILT_ITEMS,
     WINDOW_KEYS,
     default_state,
     formula_region,
@@ -77,8 +78,10 @@ _DISPLAY_KEYS = (
     "show_bbox",
 )
 _FORM_KEYS = (
-    "ref_axis",
-    "ref_angle",
+    "ref_plane",
+    "ref_tilt_axis",
+    "ref_tilt",
+    "ref_spin",
     "h",
     "n",
     "auto_snap",
@@ -305,6 +308,15 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
     def on_slice_enabled(**_: Any) -> None:
         session.guard(session.centre_slice)
 
+    @state.change("ref_plane")
+    def on_reference_plane(ref_plane: str, **_: Any) -> None:
+        # The tilt axis must lie in the plane.
+        if ref_plane not in REFERENCE_TILT_ITEMS:
+            return
+        state.ref_tilt_axis_items = REFERENCE_TILT_ITEMS[ref_plane]
+        if state.ref_tilt_axis not in ref_plane:
+            state.ref_tilt_axis = ref_plane[0]
+
     @state.change("source", "model_dim", "slice_enabled")
     def on_model_kind(**_: Any) -> None:
         state.dimension = mesh_dimension(state.source, state.model_dim, state.slice_enabled)
@@ -323,8 +335,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
                 # Start the custom formula from the shape that was shown.
                 keep = {
                     "formula_shape": shape,
-                    "ref_axis": state.ref_axis,
-                    "ref_angle": state.ref_angle,
+                    "ref_plane": state.ref_plane,
+                    "ref_spin": state.ref_spin,
                 }
                 f, box = formula_region({**values, **keep}, in_frame=True)
                 state.implicit_f = f

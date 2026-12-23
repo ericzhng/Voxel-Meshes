@@ -414,7 +414,7 @@ class Controller:
             None,
         )
         if axis is not None:
-            self.state["ref_axis"] = axis
+            self.state["ref_plane"] = {"x": "yz", "y": "zx", "z": "xy"}[axis]
 
     def sync_slice(self) -> None:
         """Show the plane cut as a position along its normal within the model's extent."""

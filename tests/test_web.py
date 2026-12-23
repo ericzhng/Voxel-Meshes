@@ -26,6 +26,7 @@ from voxelmesh_web.app import create_server
 from voxelmesh_web.controller import Controller, statistics_rows
 from voxelmesh_web.render import Scene, set_data, voxel_surface
 from voxelmesh_web.state import (
+    _reference_of,
     default_state,
     job_from_state,
     mesh_dimension,
@@ -76,8 +77,8 @@ def test_state_to_job_and_back() -> None:
     job2 = job_from_state(implicit)
     assert job2.input.implicit is not None
     assert job_from_state(state_from_job(job2)) == job2
-    state["ref_axis"] = ""
-    with pytest.raises(ValueError, match="axis"):
+    state["ref_plane"] = ""
+    with pytest.raises(ValueError, match="plane"):
         job_from_state(state)
 
 
@@ -883,7 +884,7 @@ def test_plane_cut_axis_and_slider_move_the_plane(tmp_path: Path) -> None:
     session.set_slice_axis()
     assert session.state["slice_normal"] == "1, 0, 0"
     assert session.state["slice_point"] == "20, 0, 0"  # the middle of 0 to 40 mm
-    assert session.state["ref_axis"] == "x"  # the reference must be perpendicular to the plane
+    assert session.state["ref_plane"] == "yz"  # the reference must be perpendicular to the plane
     session.state["slice_pos"] = 25
     session.set_slice_position()
     assert session.state["slice_point"] == "10, 0, 0"
@@ -1003,40 +1004,79 @@ def test_rotated_ellipse_keeps_its_area() -> None:
 def test_formula_job_is_built_from_a_trame_state() -> None:
     # trame's State has no ``in``: the job must be built with plain item access only.
     server, _ = create_server("voxelmesh-test")
-    server.state.update({"source": "implicit", "dimension": 2, "ref_angle": "45"})
+    server.state.update({"source": "implicit", "dimension": 2, "ref_spin": "45"})
     job = job_from_state(server.state)
     assert job.input.implicit is not None
     np.testing.assert_allclose(job.frame.direction, [np.sqrt(0.5), np.sqrt(0.5), 0.0], atol=1e-12)
 
 
+_S30, _C30 = np.sin(np.radians(30)), np.cos(np.radians(30))
+
+
 @pytest.mark.parametrize(
-    ("axis", "angle", "normal", "direction"),
+    ("plane", "about", "tilt", "spin", "normal", "direction"),
     [
-        ("z", "0", (0, 0, 1), (1, 0, 0)),
-        ("z", "90", (0, 0, 1), (0, 1, 0)),
-        ("z", "-45", (0, 0, 1), (np.sqrt(0.5), -np.sqrt(0.5), 0)),
-        ("x", "0", (1, 0, 0), (0, 1, 0)),
-        ("x", "90", (1, 0, 0), (0, 0, 1)),
-        ("y", "0", (0, 1, 0), (0, 0, 1)),
-        ("y", "90", (0, 1, 0), (1, 0, 0)),
+        ("xy", "x", "0", "0", (0, 0, 1), (1, 0, 0)),
+        ("xy", "x", "0", "90", (0, 0, 1), (0, 1, 0)),
+        ("xy", "x", "0", "-45", (0, 0, 1), (np.sqrt(0.5), -np.sqrt(0.5), 0)),
+        ("yz", "y", "0", "0", (1, 0, 0), (0, 1, 0)),
+        ("yz", "y", "0", "90", (1, 0, 0), (0, 0, 1)),
+        ("zx", "z", "0", "0", (0, 1, 0), (0, 0, 1)),
+        ("zx", "z", "0", "90", (0, 1, 0), (1, 0, 0)),
+        # Tilting the xy plane about x lifts its +y side; about y it lifts its +x side.
+        ("xy", "x", "30", "0", (0, -_S30, _C30), (1, 0, 0)),
+        ("xy", "y", "30", "0", (_S30, 0, _C30), (_C30, 0, -_S30)),
+        ("xy", "x", "30", "90", (0, -_S30, _C30), (0, _C30, _S30)),
+        ("yz", "z", "90", "0", (0, 1, 0), (-1, 0, 0)),
     ],
 )
-def test_reference_turns_counter_clockwise_about_its_axis(
-    axis: str, angle: str, normal: tuple[float, ...], direction: tuple[float, ...]
+def test_reference_tilts_out_of_its_plane_then_spins(
+    plane: str,
+    about: str,
+    tilt: str,
+    spin: str,
+    normal: tuple[float, ...],
+    direction: tuple[float, ...],
 ) -> None:
-    n, d = reference_frame({"ref_axis": axis, "ref_angle": angle})
+    state = {"ref_plane": plane, "ref_tilt_axis": about, "ref_tilt": tilt, "ref_spin": spin}
+    n, d = reference_frame(state)
     np.testing.assert_allclose(n, normal, atol=1e-12)
     np.testing.assert_allclose(d, direction, atol=1e-12)
-    assert np.cross(n, d) @ np.cross(normal, direction) == pytest.approx(1.0)  # right-handed
+    assert n @ np.array(d) == pytest.approx(0.0, abs=1e-12)
 
 
-@pytest.mark.parametrize(("axis", "angle"), [("z", "30"), ("x", "-60"), ("y", "135")])
-def test_reference_survives_a_project_round_trip(axis: str, angle: str) -> None:
+def test_reference_of_a_2d_job_ignores_the_tilt() -> None:
     state = default_state()
-    state.update(source="implicit", dimension=2, ref_axis=axis, ref_angle=angle)
-    back = state_from_job(job_from_state(state))
-    assert back["ref_axis"] == axis
-    assert float(back["ref_angle"]) == pytest.approx(float(angle))
+    state.update(source="implicit", dimension=2, ref_tilt="40", ref_spin="25")
+    job = job_from_state(state)
+    np.testing.assert_allclose(job.frame.normal, [0, 0, 1], atol=1e-12)
+
+
+def test_reference_tilt_axis_must_lie_in_the_plane() -> None:
+    state = {"ref_plane": "xy", "ref_tilt_axis": "z", "ref_tilt": "10", "ref_spin": "0"}
+    with pytest.raises(ValueError, match="axis in the xy plane"):
+        reference_frame(state)
+
+
+@pytest.mark.parametrize(
+    ("plane", "about", "tilt", "spin"),
+    [
+        ("xy", "x", "30", "20"),
+        ("xy", "y", "-25", "0"),
+        ("yz", "z", "-40", "10"),
+        ("zx", "x", "10", "170"),
+        ("zx", "z", "0", "-60"),
+    ],
+)
+def test_reference_survives_a_project_round_trip(
+    plane: str, about: str, tilt: str, spin: str
+) -> None:
+    state = {"ref_plane": plane, "ref_tilt_axis": about, "ref_tilt": tilt, "ref_spin": spin}
+    normal, direction = reference_frame(state)
+    back = _reference_of({"normal": normal, "direction": direction})
+    again = reference_frame(back)
+    np.testing.assert_allclose(again[0], normal, atol=1e-9)
+    np.testing.assert_allclose(again[1], direction, atol=1e-9)
 
 
 @pytest.mark.parametrize("shape", ["ellipse", "rectangle", "rounded", "slot"])
@@ -1044,7 +1084,7 @@ def test_reference_angle_does_not_turn_a_preset_shape(shape: str) -> None:
     state = default_state()
     state.update(source="implicit", dimension=2, formula_shape=shape, fp_rot="20")
     before = api.load_geometry(job_from_state(state))
-    state.update(ref_angle="45")
+    state.update(ref_spin="45")
     after = api.load_geometry(job_from_state(state))
     assert isinstance(before, api.PolyRegion)
     assert isinstance(after, api.PolyRegion)
@@ -1061,7 +1101,7 @@ def test_reference_angle_turns_the_grid_not_the_ellipse() -> None:
     session.scene = Scene()
     session.load()
     first = session.geometry
-    session.state["ref_angle"] = "30"
+    session.state["ref_spin"] = "30"
     session.load()
     assert isinstance(first, api.PolyRegion)
     assert isinstance(session.geometry, api.PolyRegion)
@@ -1076,7 +1116,7 @@ def test_reference_angle_turns_the_grid_not_the_ellipse() -> None:
 
 def test_reference_line_is_drawn_along_e1() -> None:
     session = Controller({})
-    session.state.update(source="implicit", dimension=2, h="10", ref_angle="30")
+    session.state.update(source="implicit", dimension=2, h="10", ref_spin="30")
     session.scene = Scene()
     session.load()
     points = session.scene.plotter.renderer.actors["reference2"].mapper.dataset.points
@@ -1086,7 +1126,22 @@ def test_reference_line_is_drawn_along_e1() -> None:
         [np.cos(np.radians(30)), np.sin(np.radians(30)), 0],
         atol=1e-6,
     )
-    session.state["ref_angle"] = "0"
+    session.state["ref_spin"] = "0"
     session.load()
     points = session.scene.plotter.renderer.actors["reference2"].mapper.dataset.points
     np.testing.assert_allclose(points[:, 1], points[0, 1])  # a line along x, at the start of y
+
+
+def test_tilted_reference_plane_cuts_through_the_model(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)  # a 40 x 30 x 20 mm box
+    session.state.update(ref_plane="xy", ref_tilt_axis="y", ref_tilt="30")
+    session.load()
+    session.apply()
+    assert session.result is not None
+    normal = session.result.mesh.frame.axes[2]
+    np.testing.assert_allclose(normal, [_S30, 0, _C30], atol=1e-12)  # the grid follows the plane
+    actors = session.scene.plotter.renderer.actors
+    corners = actors["reference3"].mapper.dataset.points
+    assert (corners - corners.mean(axis=0)) @ normal == pytest.approx(0.0, abs=1e-9)  # a plane
+    centre = np.array([0.02, 0.015, 0.01])
+    assert (corners.mean(axis=0) - centre) @ normal == pytest.approx(0.0, abs=2e-3)  # through it

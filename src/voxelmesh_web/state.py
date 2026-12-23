@@ -15,6 +15,7 @@ from decimal import Decimal
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 from voxelmesh import api
 from voxelmesh.units import unit_scale
@@ -60,8 +61,10 @@ def default_state() -> dict[str, Any]:
         "fw_x1": "250",
         "fw_y0": "-150",
         "fw_y1": "150",
-        "ref_axis": "z",
-        "ref_angle": "0",
+        "ref_plane": "xy",
+        "ref_tilt_axis": "x",
+        "ref_tilt": "0",
+        "ref_spin": "0",
         "h": "",
         "n": "40",
         "auto_snap": True,
@@ -133,39 +136,60 @@ def _positive(state: Mapping[str, Any], key: str, label: str) -> float:
     return value
 
 
-# Direction of angle 0 for a reference perpendicular to each axis (a right-handed cycle).
-_REFERENCE_AXES = {
-    "x": ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-    "y": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
-    "z": ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
+# Base planes of the reference: (first in-plane axis u, second v, normal n = u x v), by name.
+_REFERENCE_PLANES = {"xy": ("x", "y", "z"), "yz": ("y", "z", "x"), "zx": ("z", "x", "y")}
+# Select items for the axes a reference plane can be tilted about (those lying in it).
+REFERENCE_TILT_ITEMS = {
+    plane: [{"title": f"{k} axis", "value": k} for k in axes[:2]]
+    for plane, axes in _REFERENCE_PLANES.items()
 }
+_UNIT = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 
 
-def reference_frame(state: Mapping[str, Any]) -> tuple[list[float], list[float]]:
+def _turn(vector: NDArray[np.float64], axis: NDArray[np.float64], degrees: float) -> Any:
+    """``vector`` turned counter-clockwise about the unit ``axis`` (Rodrigues)."""
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return vector * c + np.cross(axis, vector) * s + axis * (axis @ vector) * (1.0 - c)
+
+
+def reference_frame(
+    state: Mapping[str, Any], tilted: bool = True
+) -> tuple[list[float], list[float]]:
     """Normal and direction ``e1`` of the reference line (2D) or plane (3D).
 
-    The reference is perpendicular to a global axis, and its direction is that of the first
-    other axis (y for x, z for y, x for z) turned counter-clockwise about the axis by an angle.
-    The model itself is never turned.
+    The reference starts as one of the global planes (xy, yz or zx). It is tilted out of that
+    plane by turning it about one of its own axes, then ``e1`` is spun about the new normal.
+    Spin 0 gives ``e1`` along x for xy, y for yz and z for zx. The model itself is never turned.
 
     Args:
-        state: Mapping with ``ref_axis`` (``"x"``, ``"y"`` or ``"z"``) and ``ref_angle`` (deg).
+        state: Mapping with ``ref_plane``, ``ref_tilt_axis`` (an axis lying in the plane),
+            ``ref_tilt`` and ``ref_spin`` (deg, counter-clockwise by the right-hand rule).
+        tilted: Whether to apply the tilt; a 2D reference stays in its plane and only spins.
 
     Returns:
         ``(normal, direction)``: unit vectors, as 3-lists.
 
     Raises:
-        ValueError: For an unknown axis or an unparsable angle.
+        ValueError: For an unknown plane, a tilt axis not in the plane, or an unparsable angle.
     """
-    axis = state["ref_axis"]
-    if axis not in _REFERENCE_AXES:
-        raise ValueError("choose the axis the reference is perpendicular to")
-    (angle,) = parse_numbers(state["ref_angle"], 1, "angle")
-    normal, base = (np.array(v) for v in _REFERENCE_AXES[axis])
-    turn = math.radians(angle)
-    direction = base * math.cos(turn) + np.cross(normal, base) * math.sin(turn)
-    direction[np.abs(direction) < 1e-15] = 0.0
-    return [float(v) for v in normal], [float(v) + 0.0 for v in direction]
+    plane = state["ref_plane"]
+    if plane not in _REFERENCE_PLANES:
+        raise ValueError("choose the plane of the reference")
+    first, _, third = (np.array(_UNIT[k]) for k in _REFERENCE_PLANES[plane])
+    (spin,) = parse_numbers(state["ref_spin"], 1, "spin")
+    tilt = 0.0
+    axis = first
+    if tilted:
+        (tilt,) = parse_numbers(state["ref_tilt"], 1, "tilt")
+        name = state["ref_tilt_axis"]
+        if name not in _REFERENCE_PLANES[plane][:2]:
+            raise ValueError(f"tilt about an axis in the {plane} plane")
+        axis = np.array(_UNIT[name])
+    normal = _turn(third, axis, tilt)
+    direction = _turn(_turn(first, axis, tilt), normal, spin)
+    for v in (normal, direction):
+        v[np.abs(v) < 1e-15] = 0.0
+    return [float(x) + 0.0 for x in normal], [float(x) + 0.0 for x in direction]
 
 
 def _frame_xy(state: Mapping[str, Any]) -> tuple[tuple[float, float], tuple[float, float]] | None:
@@ -174,7 +198,7 @@ def _frame_xy(state: Mapping[str, Any]) -> tuple[tuple[float, float], tuple[floa
     None for no turn, or when the reference is not perpendicular to z (the formula lives in the
     xy plane).
     """
-    normal, direction = reference_frame(state)
+    normal, direction = reference_frame(state, tilted=False)
     axes = api.Frame.from_line(direction, normal).axes
     if abs(axes[2][2]) < 1.0 - 1e-9 or np.allclose(axes[:2, :2], np.eye(2), atol=1e-12):
         return None
@@ -193,8 +217,8 @@ def formula_region(state: Mapping[str, Any], in_frame: bool = False) -> tuple[st
     A custom formula stays in the frame. The shape's own rotation turns it about its centre.
 
     Args:
-        state: Mapping with the formula keys of :func:`default_state`, and ``ref_axis`` and
-            ``ref_angle`` if ``in_frame``.
+        state: Mapping with the formula keys of :func:`default_state`, and the reference keys
+            (``ref_plane``, ``ref_spin``) if ``in_frame``.
         in_frame: Whether to give ``f`` and the window in the coordinates of the frame, as the
             core reads them; otherwise they are global, which reads best on screen.
 
@@ -492,7 +516,7 @@ def job_from_state(state: Mapping[str, Any]) -> api.MeshJob:
                 "normal": parse_numbers(state["slice_normal"], 3, "slice normal"),
             }
     names = AXES[:dimension]
-    normal, direction = reference_frame(state)
+    normal, direction = reference_frame(state, tilted=dimension == 3)
     breakpoints = {a: _lengths_to_metres(state[f"bp_{a}"], None, f"fixed lines {a}") for a in names}
     axes: dict[str, Any] = {}
     for item in state["segments"]:
@@ -551,14 +575,29 @@ def _join(values: Any) -> str:
 
 
 def _reference_of(frame: Mapping[str, Any]) -> dict[str, str]:
-    """``ref_axis`` and ``ref_angle`` that give the nearest axis-perpendicular reference."""
+    """Reference keys of the nearest plane, tilt and spin that give a job's frame.
+
+    A tilt about one in-plane axis and a spin reach only some orientations; any other frame is
+    mapped to the closest of those.
+    """
     normal = np.asarray(frame["normal"], dtype=np.float64)
-    axis = "xyz"[int(np.argmax(np.abs(normal)))]
-    unit, base = (np.array(v) for v in _REFERENCE_AXES[axis])
-    unit = unit * (1.0 if normal @ unit >= 0 else -1.0)
     direction = np.asarray(frame["direction"], dtype=np.float64)
-    angle = math.degrees(math.atan2(direction @ np.cross(unit, base), direction @ base))
-    return {"ref_axis": axis, "ref_angle": f"{angle + 0.0:.9g}"}
+    plane = ("yz", "zx", "xy")[int(np.argmax(np.abs(normal)))]
+    names = _REFERENCE_PLANES[plane]
+    u, v, n = (np.array(_UNIT[k]) for k in names)
+    # Turning n about u gives n cos - v sin; about v gives n cos + u sin.
+    use_u = abs(normal @ u) <= abs(normal @ v)
+    axis = u if use_u else v
+    angle = math.atan2(-(normal @ v), normal @ n) if use_u else math.atan2(normal @ u, normal @ n)
+    tilt = math.degrees(angle)
+    base = _turn(u, axis, tilt)
+    spin = math.degrees(math.atan2(direction @ np.cross(normal, base), direction @ base))
+    return {
+        "ref_plane": plane,
+        "ref_tilt_axis": names[0 if use_u else 1],
+        "ref_tilt": f"{tilt + 0.0:.9g}",
+        "ref_spin": f"{spin + 0.0:.9g}",
+    }
 
 
 def state_from_job(job: api.MeshJob) -> dict[str, Any]:

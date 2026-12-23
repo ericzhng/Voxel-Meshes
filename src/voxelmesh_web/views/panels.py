@@ -15,7 +15,7 @@ from typing import Any
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
-from voxelmesh_web.state import FORMULA_SHAPES
+from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_TILT_ITEMS
 from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
 
 _DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
@@ -297,17 +297,27 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
         "is not turned; the grid follows the reference."
     )
     _select(
-        "ref_axis",
-        "Reference perpendicular to",
+        "ref_plane",
+        "Start from the plane",
         _options(
-            ("x axis (plane y-z)", "x"), ("y axis (plane z-x)", "y"), ("z axis (plane x-y)", "z")
+            ("xy plane (normal z)", "xy"),
+            ("yz plane (normal x)", "yz"),
+            ("zx plane (normal y)", "zx"),
         ),
     )
+    with html.Div(v_if="dimension >= 3"):
+        _heading("Tilt out of the plane")
+        _select("ref_tilt_axis", "Tilt about", REFERENCE_TILT_ITEMS["xy"])
+        _field(
+            "ref_tilt",
+            "Tilt (deg)",
+            "Turns the plane about that axis (right-hand rule), so it cuts through the model.",
+        )
     _field(
-        "ref_angle",
-        "Angle (deg)",
-        "Counter-clockwise about the axis. 0 gives the grid direction e₁ along y, z or x for the "
-        "x, y or z axis.",
+        "ref_spin",
+        "Spin (deg)",
+        "Turns the grid direction e₁ counter-clockwise within the plane. 0 gives e₁ along x, y "
+        "or z for the xy, yz or zx plane.",
     )
 
 

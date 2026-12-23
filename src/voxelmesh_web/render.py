@@ -485,7 +485,8 @@ class Scene:
         """The reference, and translucent planes at the fixed grid lines of a 3D mesh.
 
         The reference is orange: in 2D the line along ``e1`` at the start of ``e2``, in 3D the
-        plane perpendicular to ``e3`` at the start of the grid, from which the mesh is built.
+        plane perpendicular to ``e3`` through the middle of the grid (so it cuts the model), with
+        a line along ``e1``. The mesh is built parallel to it.
         """
         dim = frame.dimension
         low = np.array([x[0] for x in grid.nodes])
@@ -498,13 +499,19 @@ class Scene:
                     self._put(f"bp{a}_{number}", shape, color=_AXIS_COLORS[a], opacity=0.2)
         a = dim - 1  # perpendicular to e3 (3D) or e2 (2D): the line or plane is along e1
         style = {"opacity": 0.3} if dim == 3 else {"line_width": 3.0}
+        where = 0.5 * (low[a] + high[a]) if dim == 3 else low[a]
         self._put(
             f"reference{dim}",
-            _plane(frame, low, high, a, low[a]),
+            _plane(frame, low, high, a, where),
             color=_REFERENCE_COLOR,
             lighting=False,
             **style,
         )
+        if dim == 3:
+            mid = 0.5 * (low + high)
+            ends = np.array([[low[0], mid[1], mid[2]], [high[0], mid[1], mid[2]]])
+            along = pv.PolyData(frame.to_global(ends), lines=[2, 0, 1])
+            self._put("reference_e1", along, color=_REFERENCE_COLOR, line_width=3.0, lighting=False)
 
     def show_mesh(
         self,
