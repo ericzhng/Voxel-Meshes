@@ -310,9 +310,16 @@ class Controller:
             self.scene.show_slice_plane(body, normal, float(point @ normal))
 
     def _view_frame(self, job: api.MeshJob, frame: api.Frame) -> api.Frame:
-        """The frame of the plane the reference starts from, without tilt, start axis or angle."""
+        """The frame the view draws its guides in; it does not follow the reference.
+
+        In 3D that is the global x, y, z. A 2D mesh lies in the plane of its geometry, so it uses
+        that plane's first axis, without start axis or angle.
+        """
         assert self.geometry is not None
-        normal, direction = base_reference(self.state)
+        if frame.dimension == 3:
+            normal, direction = [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]
+        else:
+            normal, direction = base_reference(self.state)
         spec = dataclasses.replace(job.frame, normal=normal, direction=direction)
         try:
             return api.make_frame(spec, self.geometry)

@@ -1261,15 +1261,23 @@ def test_coordinate_guides_stay_put_while_the_reference_moves(tmp_path: Path) ->
     axes = list(session.state["frame_axes"])
     ticks = [t["p"] for t in session.state["grid_ticks"]]
     np.testing.assert_allclose(axes, np.eye(3).ravel(), atol=1e-12)
-    session.state.update(ref_tilt_axis="y", ref_tilt="30", ref_line="y", ref_spin="20")
-    session.redraw()
-    actors = session.scene.plotter.renderer.actors
-    np.testing.assert_allclose(actors["bbox"].mapper.dataset.points, box, atol=1e-12)
-    np.testing.assert_allclose(session.state["frame_axes"], axes, atol=1e-12)
-    np.testing.assert_allclose([t["p"] for t in session.state["grid_ticks"]], ticks, atol=1e-12)
-    # ... while the reference itself did move
-    normal = np.asarray(actors["reference3"].mapper.dataset.points)
-    assert np.ptp(normal[:, 2]) > 1e-3  # a tilted plane is no longer flat in z
+    planes: list[Any] = []
+    for change in (
+        {"ref_tilt_axis": "y", "ref_tilt": "30", "ref_line": "y", "ref_spin": "20"},
+        {"ref_plane": "yz", "ref_tilt_axis": "z", "ref_line": "z", "ref_tilt": "15"},
+        {"ref_plane": "zx", "ref_tilt_axis": "x", "ref_line": "x", "ref_tilt": "0"},
+    ):
+        session.state.update(change)
+        session.redraw()
+        actors = session.scene.plotter.renderer.actors
+        np.testing.assert_allclose(actors["bbox"].mapper.dataset.points, box, atol=1e-12)
+        np.testing.assert_allclose(session.state["frame_axes"], axes, atol=1e-12)
+        ticks_now = [t["p"] for t in session.state["grid_ticks"]]
+        np.testing.assert_allclose(ticks_now, ticks, atol=1e-12)
+        planes.append(np.array(actors["reference3"].mapper.dataset.points))
+    # ... while the reference plane itself moved each time
+    assert not np.allclose(planes[0], planes[1])
+    assert not np.allclose(planes[1], planes[2])
 
 
 def test_start_axis_items_are_numbered() -> None:

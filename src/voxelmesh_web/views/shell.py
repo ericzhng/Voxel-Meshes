@@ -396,7 +396,7 @@ def build_view_overlays() -> None:
     html.Div(
         v_html=("gizmo_svg", _gizmo_svg()),
         v_if="model_info",
-        title="Frame axes X, Y, Z (e₁, e₂, e₃)",
+        title="Coordinate axes X, Y, Z",
         style="position:absolute;left:10px;bottom:10px;z-index:2;pointer-events:none",
     )
     html.Div(

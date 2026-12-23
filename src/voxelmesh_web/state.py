@@ -155,8 +155,8 @@ _UNIT = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 def base_reference(state: Mapping[str, Any]) -> tuple[list[float], list[float]]:
     """Normal and first axis of the reference plane before any tilt or spin.
 
-    The view draws its coordinate guides (axes gizmo, measuring grid, bounding box) in this
-    frame, so they stay put while the reference moves.
+    The view of a 2D mesh draws its coordinate guides (axes gizmo, measuring grid, bounding box)
+    in this frame, so they stay put while the reference moves.
 
     Args:
         state: Mapping with ``ref_plane``.
