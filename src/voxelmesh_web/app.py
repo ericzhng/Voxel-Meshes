@@ -28,6 +28,7 @@ from voxelmesh_web.mathml import to_mathml
 from voxelmesh_web.render import CameraState, Scene
 from voxelmesh_web.state import (
     FORMULA_KEYS,
+    REFERENCE_LINE_ITEMS,
     REFERENCE_TILT_ITEMS,
     WINDOW_KEYS,
     default_state,
@@ -315,7 +316,8 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         # The tilt axis must lie in the plane.
         if ref_plane not in REFERENCE_TILT_ITEMS:
             return
-        state.ref_tilt_axis_items = state.ref_line_items = REFERENCE_TILT_ITEMS[ref_plane]
+        state.ref_tilt_axis_items = REFERENCE_TILT_ITEMS[ref_plane]
+        state.ref_line_items = REFERENCE_LINE_ITEMS[ref_plane]
         for key, value in fit_reference(ref_plane, state.ref_tilt_axis, state.ref_line).items():
             state[key] = value
 

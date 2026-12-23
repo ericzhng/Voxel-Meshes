@@ -1250,3 +1250,30 @@ def test_2d_reference_shows_only_the_start_axis() -> None:
     assert "reference_tilt" not in actors  # nothing to tilt in 2D
     start = actors["reference_start"].mapper.dataset.points
     np.testing.assert_allclose(start[1] - start[0], [0, np.ptp(start[:, 1]), 0], atol=1e-9)
+
+
+def test_coordinate_guides_stay_put_while_the_reference_moves(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    session.state.update(show_bbox=True, show_grid=True, node="frame")
+    session.redraw()
+    actors = session.scene.plotter.renderer.actors
+    box = np.array(actors["bbox"].mapper.dataset.points)
+    axes = list(session.state["frame_axes"])
+    ticks = [t["p"] for t in session.state["grid_ticks"]]
+    np.testing.assert_allclose(axes, np.eye(3).ravel(), atol=1e-12)
+    session.state.update(ref_tilt_axis="y", ref_tilt="30", ref_line="y", ref_spin="20")
+    session.redraw()
+    actors = session.scene.plotter.renderer.actors
+    np.testing.assert_allclose(actors["bbox"].mapper.dataset.points, box, atol=1e-12)
+    np.testing.assert_allclose(session.state["frame_axes"], axes, atol=1e-12)
+    np.testing.assert_allclose([t["p"] for t in session.state["grid_ticks"]], ticks, atol=1e-12)
+    # ... while the reference itself did move
+    normal = np.asarray(actors["reference3"].mapper.dataset.points)
+    assert np.ptp(normal[:, 2]) > 1e-3  # a tilted plane is no longer flat in z
+
+
+def test_start_axis_items_are_numbered() -> None:
+    from voxelmesh_web.state import REFERENCE_LINE_ITEMS
+
+    assert [i["title"] for i in REFERENCE_LINE_ITEMS["xy"]] == ["1 (x axis)", "2 (y axis)"]
+    assert [i["value"] for i in REFERENCE_LINE_ITEMS["zx"]] == ["z", "x"]

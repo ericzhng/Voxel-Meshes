@@ -9,6 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import copy
+import dataclasses
 import logging
 import tempfile
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
@@ -33,6 +34,7 @@ from voxelmesh_web.render import (
 )
 from voxelmesh_web.state import (
     FORMULA_KEYS,
+    base_reference,
     default_state,
     fit_reference,
     job_from_state,
@@ -235,8 +237,10 @@ class Controller:
             try:
                 job = job_from_state(self.state)
                 frame = api.make_frame(job.frame, self.geometry)
-                self.state["frame_axes"] = [float(v) for v in frame.axes.ravel()]
-                self._show_guides(frame)
+                # The guides stay in the untilted plane: the reference moves, the frame does not.
+                view = self._view_frame(job, frame)
+                self.state["frame_axes"] = [float(v) for v in view.axes.ravel()]
+                self._show_guides(view)
                 grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
                 if mesh is None:
                     self.scene.show_frame(
@@ -304,6 +308,16 @@ class Controller:
             return  # half-typed values
         if body is not None:
             self.scene.show_slice_plane(body, normal, float(point @ normal))
+
+    def _view_frame(self, job: api.MeshJob, frame: api.Frame) -> api.Frame:
+        """The frame of the plane the reference starts from, without tilt, start axis or angle."""
+        assert self.geometry is not None
+        normal, direction = base_reference(self.state)
+        spec = dataclasses.replace(job.frame, normal=normal, direction=direction)
+        try:
+            return api.make_frame(spec, self.geometry)
+        except ValueError:  # e.g. a 2D plane that does not contain the base axis
+            return frame
 
     def _reference_guides(
         self, frame: api.Frame

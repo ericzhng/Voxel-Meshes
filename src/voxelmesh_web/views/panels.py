@@ -15,7 +15,7 @@ from typing import Any
 from trame.widgets import html
 from trame.widgets import vuetify3 as v3
 
-from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_TILT_ITEMS
+from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_LINE_ITEMS, REFERENCE_TILT_ITEMS
 from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
 
 _DENSE: dict[str, Any] = {"density": "compact", "variant": "outlined", "classes": "mb-3"}
@@ -312,7 +312,7 @@ def _frame_panel(actions: dict[str, Callable[..., Any]]) -> None:
         )
     _heading("Meshing direction", v_if="dimension >= 3")
     _heading("Reference line", v_if="dimension < 3")
-    _select("ref_line", "Starts along", REFERENCE_TILT_ITEMS["xy"])
+    _select("ref_line", "Starts along axis", REFERENCE_LINE_ITEMS["xy"])
     _field(
         "ref_spin",
         "Angle (deg)",

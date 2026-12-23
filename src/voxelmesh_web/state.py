@@ -144,7 +144,37 @@ REFERENCE_TILT_ITEMS = {
     plane: [{"title": f"{k} axis", "value": k} for k in axes[:2]]
     for plane, axes in _REFERENCE_PLANES.items()
 }
+# Select items for the axis the meshing direction starts along: the plane's axis 1 or 2.
+REFERENCE_LINE_ITEMS = {
+    plane: [{"title": f"{n} ({k} axis)", "value": k} for n, k in enumerate(axes[:2], 1)]
+    for plane, axes in _REFERENCE_PLANES.items()
+}
 _UNIT = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
+
+
+def base_reference(state: Mapping[str, Any]) -> tuple[list[float], list[float]]:
+    """Normal and first axis of the reference plane before any tilt or spin.
+
+    The view draws its coordinate guides (axes gizmo, measuring grid, bounding box) in this
+    frame, so they stay put while the reference moves.
+
+    Args:
+        state: Mapping with ``ref_plane``.
+
+    Returns:
+        ``(normal, direction)``: unit vectors, as 3-lists.
+    """
+    plane = state["ref_plane"]
+    first = plane[:1]
+    return reference_frame(
+        {
+            "ref_plane": plane,
+            "ref_tilt_axis": first,
+            "ref_line": first,
+            "ref_tilt": "0",
+            "ref_spin": "0",
+        }
+    )
 
 
 def fit_reference(plane: str, tilt_axis: str, line: str) -> dict[str, str]:
