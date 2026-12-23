@@ -587,6 +587,10 @@ class Controller:
         )
         self.load()
 
+    def open_example(self, name: str) -> None:
+        """Write an example model into the upload folder and open it."""
+        self.use_upload(Path(self.runner.call(api.write_example, str(name), self.upload_dir)))
+
     def load(self) -> None:
         """Load and check the geometry of the current input settings."""
         self._update_cad_faces()

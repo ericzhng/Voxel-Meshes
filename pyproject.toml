@@ -39,7 +39,7 @@ voxelmesh = "voxelmesh.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-voxelmesh_web = ["static/*.js"]
+voxelmesh_web = ["static/*.js", "static/examples/*.png"]
 
 [tool.ruff]
 line-length = 100

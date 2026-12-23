@@ -51,10 +51,12 @@ from voxelmesh_web.transfer import Transfer
 from voxelmesh_web.views import (
     build_drawer,
     build_project_dialogs,
+    build_start_page,
     build_status_bar,
     build_toolbar,
     build_view_overlays,
     build_view_tools,
+    example_items,
 )
 
 _log = logging.getLogger(__name__)
@@ -164,6 +166,7 @@ def create_server(
             "seg_expr": "1 + 4*(s - 0.5)**2",
             "seg_href": "",
             "project_path": "",
+            "examples": example_items(),
             "settings_upload": None,
             "formula_preview": formula_region(default_state())[0],
             "formula_math": to_mathml(formula_region(default_state())[0]),
@@ -312,6 +315,7 @@ def create_server(
     actions = {
         "add_segment": guarded(add_segment),
         "add_zone": guarded(session.add_refinement),
+        "open_example": guarded(session.open_example),
         "remove": guarded(session.remove),
         "use_suggested": guarded(session.use_suggested_size),
         "set_material": guarded(session.set_material),
@@ -548,6 +552,7 @@ def create_server(
         ):
             build_view_tools(actions)
             build_view_overlays()
+            build_start_page(actions)
             view["view"] = vtk_widgets.VtkLocalView(
                 scene.plotter.render_window,
                 ref="view",
