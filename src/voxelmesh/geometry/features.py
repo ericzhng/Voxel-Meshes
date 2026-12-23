@@ -81,7 +81,8 @@ def snap_coordinates(
     else:
         f = np.empty((0, 3), np.int64)
         area, size = np.empty((0, dim)), np.empty(0)
-        found = _straight_edges(local, geometry.segments, geometry.edge_tag[:, None], tol)
+        segments, edge_tag = geometry.all_segments()
+        found = _straight_edges(local, segments, edge_tag[:, None], tol)
     out = []
     for axis in range(dim):
         values = sorted(found[axis])

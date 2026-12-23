@@ -25,7 +25,7 @@ from voxelmesh.geometry import shapes
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.io import load_surface
 from voxelmesh.voxelize import fraction_3d
-from voxelmesh.voxelize.materials import fill_materials, fraction_solids
+from voxelmesh.voxelize.materials import fill_materials, fraction_regions, fraction_solids
 
 gmsh = pytest.importorskip("gmsh")
 
@@ -329,3 +329,96 @@ def test_bad_material_selectors(
     rule = {"name": "s", "kind": kind, "select": select}
     with pytest.raises(ValueError, match=message):
         api.run(_job(path, 0.01, sets=[rule]))
+
+
+def _two_faces(occ: Any) -> None:
+    a = occ.addRectangle(0, 0, 0, 40, 50)
+    b = occ.addRectangle(40, 0, 0, 60, 50)
+    occ.fragment([(2, a)], [(2, b)])
+
+
+def _disk_in_square(occ: Any) -> None:
+    square = occ.addRectangle(0, 0, 0, 100, 100)
+    disk = occ.addDisk(50, 50, 0, 20, 20)
+    occ.fragment([(2, square)], [(2, disk)])
+
+
+def _overlapping_faces(occ: Any) -> None:
+    occ.addRectangle(0, 0, 0, 50, 50)
+    occ.addRectangle(40, 0, 0, 40, 50)
+
+
+def _flat_job(path: Path, h: float, **more: Any) -> Any:
+    return api.job_from_dict(
+        {
+            "input": {"path": str(path), "dimension": 2},
+            "grid": {"h": h, "auto_snap": True},
+            **more,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("build", "areas", "rel"),
+    [
+        (_two_faces, [2_000.0, 3_000.0], 1e-6),
+        (_disk_in_square, [400 * np.pi, 10_000 - 400 * np.pi], 1e-2),
+        (_overlapping_faces, [2_000.0, 2_000.0], 1e-6),
+    ],
+)
+def test_flat_faces_are_materials(
+    tmp_path: Path, build: Callable[[Any], None], areas: list[float], rel: float
+) -> None:
+    result = api.run(_flat_job(_write(tmp_path / "f.step", build), 0.001))
+    rows = result.statistics["materials"]
+    assert sorted(m["volume"] * 1e6 for m in rows) == pytest.approx(sorted(areas), rel=rel)
+    assert result.statistics["volume"] * 1e6 == pytest.approx(sum(areas), rel=1e-4)
+    assert result.statistics["geometry_volume"] * 1e6 == pytest.approx(sum(areas), rel=1e-4)
+    mesh = result.mesh
+    assert mesh.material is not None
+    np.testing.assert_array_equal(mesh.material > 0, mesh.cell_mask)
+
+
+def test_one_face_of_several_can_still_be_chosen(tmp_path: Path) -> None:
+    path = _write(tmp_path / "f.step", _two_faces)
+    job = _flat_job(path, 0.01)
+    job.input.cad_face = api.cad_face_ids(path)[0]
+    result = api.run(job)
+    assert result.mesh.material is None
+    assert result.statistics["volume"] == pytest.approx(2_000e-6)
+
+
+@pytest.mark.parametrize("height", [10.0, 40.0])
+def test_a_plane_cut_keeps_the_materials(tmp_path: Path, height: float) -> None:
+    def build(occ: Any) -> None:
+        # The third solid lies above the lower cut only.
+        a = occ.addBox(0, 0, 0, 40, 50, 30)
+        b = occ.addBox(40, 0, 0, 60, 50, 30)
+        c = occ.addBox(0, 0, 30, 100, 50, 30)
+        occ.fragment([(3, a)], [(3, b), (3, c)])
+
+    path = _write(tmp_path / "a.step", build)
+    cut = {"point": [0, 0, height * 1e-3], "normal": [0, 0, 1]}
+    job = api.job_from_dict(
+        {"input": {"path": str(path), "dimension": 2, "slice": cut}, "grid": {"h": 0.01}}
+    )
+    result = api.run(job)
+    assert result.mesh.material is not None
+    areas = [m["volume"] * 1e6 for m in result.statistics["materials"]]
+    expected = [2_000.0, 3_000.0, 0.0] if height < 30 else [0.0, 0.0, 5_000.0]
+    assert areas == pytest.approx(expected)
+
+
+def test_regions_claim_by_size() -> None:
+    def square(x0: float, x1: float, at: int) -> tuple[Any, Any]:
+        points = np.array([[x0, 0.0], [x1, 0.0], [x1, 1.0], [x0, 1.0]])
+        return points, at + np.array([[0, 1], [1, 2], [2, 3], [3, 0]])
+
+    a, large = square(0.0, 3.5, 0)
+    b, small = square(1.0, 2.0, 4)
+    nodes = np.arange(5.0), np.array([0.0, 1.0])
+    out = fraction_regions(np.concatenate([a, b]), [large, small], [1, 2], *nodes)
+    assert out.material[:, 0].tolist() == [1, 2, 1, 1]
+    np.testing.assert_allclose(out.fraction[:, 0], [1, 1, 1, 0.5], atol=1e-6)
+    np.testing.assert_allclose(out.volume, [3.5, 1.0])
+    np.testing.assert_allclose(out.covered, [1.0, 0.0], atol=1e-6)

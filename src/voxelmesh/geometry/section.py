@@ -9,12 +9,13 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import numpy as np
 from numpy.typing import NDArray
 
 from voxelmesh.geometry.model import TriSurface
-from voxelmesh.geometry.region import PolyRegion
+from voxelmesh.geometry.region import PolyRegion, RegionSolid
 
 
 def _facing(normal: NDArray[np.float64], towards: Sequence[float]) -> float:
@@ -61,6 +62,59 @@ def region_from_planar_surface(
     return PolyRegion(
         surface.vertices[used], inverse.reshape(-1, 2), tags, sign * normal, surface.tag_names
     )
+
+
+def join_regions(whole: PolyRegion, parts: Sequence[tuple[str, PolyRegion | None]]) -> PolyRegion:
+    """A region that also lists its solids.
+
+    Args:
+        whole: Boundary of all the solids together.
+        parts: Name and own region of each solid; ``None`` for one that is not in the plane.
+
+    Returns:
+        ``whole`` with ``solids``; their vertices are appended to its own.
+    """
+    vertices = [whole.vertices]
+    offset = len(whole.vertices)
+    solids = []
+    for name, part in parts:
+        if part is None:
+            empty = np.empty((0, 2), np.int64)
+            solids.append(RegionSolid(name, empty, np.empty(0, np.int64), 0.0))
+            continue
+        vertices.append(part.vertices)
+        solids.append(RegionSolid(name, part.segments + offset, part.edge_tag, part.exact_area))
+        offset += len(part.vertices)
+    return replace(whole, vertices=np.concatenate(vertices), solids=tuple(solids))
+
+
+def slice_solids(
+    surface: TriSurface, point: Sequence[float], normal: Sequence[float]
+) -> PolyRegion:
+    """Cut a model with a plane, keeping apart the cuts of its solids.
+
+    Args:
+        surface: Closed, outward-oriented surface, with or without solids.
+        point: A point of the cutting plane (m).
+        normal: Plane normal, which becomes the region normal.
+
+    Returns:
+        The cross-section of the whole model, with the section of each solid if it has several.
+
+    Raises:
+        ValueError: If the plane misses the body.
+    """
+    whole = slice_surface(surface, point, normal)
+    if not surface.solids:
+        return whole
+    parts: list[tuple[str, PolyRegion | None]] = []
+    for index, solid in enumerate(surface.solids):
+        try:
+            part = slice_surface(surface.solid_surface(index), point, normal)
+        except ValueError:  # the plane misses it, or only touches it
+            part = None
+        parts.append((solid.name, part))
+    return join_regions(whole, parts)
 
 
 def slice_surface(

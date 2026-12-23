@@ -22,7 +22,7 @@ from scipy.spatial import KDTree
 
 from voxelmesh.geometry.model import Solid, TriSurface
 from voxelmesh.geometry.region import PolyRegion
-from voxelmesh.geometry.section import region_from_planar_surface
+from voxelmesh.geometry.section import join_regions, region_from_planar_surface
 from voxelmesh.units import unit_scale
 
 _log = logging.getLogger(__name__)
@@ -281,49 +281,89 @@ def read_cad_face(
 
     Args:
         path: STEP, IGES or BREP file.
-        face: CAD face id; may be omitted when the file has a single face.
+        face: CAD face id. If omitted and the file has several faces, all of them are taken,
+            which must lie in one plane, and each is listed in ``solids``.
         units: Length unit of BREP files.
         chord_tolerance: Maximum chord error (m).
         towards: The region normal is chosen on this side.
 
     Returns:
-        The region, with segments tagged by CAD edge id and the exact face area.
+        The region, with segments tagged by CAD edge id and the exact area.
 
     Raises:
-        ValueError: If the face does not exist or is not planar.
+        ValueError: If the face does not exist, or the faces do not lie in one plane.
     """
     path = Path(path)
     with _session() as gmsh:
         scale = _import(gmsh, path, units, chord_tolerance)
         faces = [int(tag) for _, tag in gmsh.model.getEntities(2)]
-        if face is None:
-            if len(faces) != 1:
-                raise ValueError(f"{path} has faces {faces}: choose one with input.cad_face")
-            face = faces[0]
-        if face not in faces:
+        if face is not None and face not in faces:
             raise ValueError(f"no CAD face {face}; the file has {faces}")
-        area = gmsh.model.occ.getMass(2, face) * scale**2
+        chosen = faces if face is None else [face]
+        areas = [gmsh.model.occ.getMass(2, tag) * scale**2 for tag in chosen]
         curves = [
-            abs(int(tag))
-            for _, tag in gmsh.model.getBoundary([(2, face)], oriented=False, combined=False)
+            [
+                abs(int(tag))
+                for _, tag in gmsh.model.getBoundary([(2, f)], oriented=False, combined=False)
+            ]
+            for f in chosen
         ]
         points, table = _mesh(gmsh)
         points = points * scale
-        triangles = _elements(gmsh, 2, face, table)
-        lines = [_elements(gmsh, 1, tag, table) for tag in curves]
+        triangles = [_elements(gmsh, 2, tag, table) for tag in chosen]
+        lines = {
+            tag: _elements(gmsh, 1, tag, table)
+            for tag in dict.fromkeys(t for c in curves for t in c)
+        }
         names = _names(gmsh, 1)
-    region = region_from_planar_surface(TriSurface.create(points, triangles), towards)
-    middles = np.concatenate([points[line].mean(axis=1) for line in lines])
-    owners = np.concatenate([np.full(len(x), t) for t, x in zip(curves, lines, strict=True)])
-    _, nearest = KDTree(middles).query(region.vertices[region.segments].mean(axis=1))
-    return PolyRegion(
-        region.vertices,
-        region.segments,
-        owners[nearest].astype(np.int64),
-        region.normal,
-        names,
-        area,
-    )
+        face_names = {
+            tag: name
+            for tag, name in _names(gmsh, 2).items()
+            if not name.startswith("Open CASCADE")
+        }
+
+    def tagged(region: PolyRegion, among: list[int], area: float) -> PolyRegion:
+        """The region with each segment tagged by the CAD edge it lies on."""
+        middles = np.concatenate([points[lines[t]].mean(axis=1) for t in among])
+        owners = np.concatenate([np.full(len(lines[t]), t) for t in among])
+        _, nearest = KDTree(middles).query(region.vertices[region.segments].mean(axis=1))
+        return PolyRegion(
+            region.vertices,
+            region.segments,
+            owners[nearest].astype(np.int64),
+            region.normal,
+            names,
+            area,
+        )
+
+    # Every face is wound to the same side, whatever its CAD orientation.
+    for i, part in enumerate(triangles):
+        c = points[part]
+        total = np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]).sum(axis=0)
+        if float(total @ np.asarray(towards, dtype=np.float64)) < -1e-9 * np.linalg.norm(total):
+            triangles[i] = part[:, ::-1]
+    surface = TriSurface.create(points, np.concatenate(triangles))
+    try:
+        outline = region_from_planar_surface(surface, towards)
+    except ValueError as exc:
+        if len(chosen) == 1:
+            raise
+        raise ValueError(
+            f"{path} has faces {faces} that do not lie in one plane: choose one with input.cad_face"
+        ) from exc
+    whole = tagged(outline, list(lines), sum(areas))
+    if len(chosen) == 1:
+        return whole
+    parts = [
+        (
+            face_names.get(tag, f"face_{tag}"),
+            tagged(
+                region_from_planar_surface(TriSurface.create(points, part), towards), among, area
+            ),
+        )
+        for tag, part, among, area in zip(chosen, triangles, curves, areas, strict=True)
+    ]
+    return join_regions(whole, parts)
 
 
 def cad_face_ids(path: Path | str) -> list[int]:

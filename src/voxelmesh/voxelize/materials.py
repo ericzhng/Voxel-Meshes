@@ -15,6 +15,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from voxelmesh.voxelize.fraction import accumulate_intervals, sample_positions
+from voxelmesh.voxelize.fraction2d import fraction_2d
 from voxelmesh.voxelize.rays import expand_ranges, ray_crossings
 
 _SLAB_CELLS = 2_000_000
@@ -189,6 +190,74 @@ def fraction_solids(
         block = sums.reshape(ny, high - low, nx).transpose(2, 0, 1)
         phi[:, :, low:high] = np.clip(block, 0.0, 1.0)
     return SolidFractions(phi, material, total, np.maximum(total - claimed, 0.0))
+
+
+def fraction_regions(
+    vertices: NDArray[np.float64],
+    solids: Sequence[NDArray[np.int64]],
+    materials: Sequence[int],
+    x_nodes: NDArray[np.float64],
+    y_nodes: NDArray[np.float64],
+) -> SolidFractions:
+    """Inside fraction and material of each cell for several 2D regions.
+
+    Areas are exact, as in :func:`voxelmesh.voxelize.fraction2d.fraction_2d`. Where regions
+    overlap, the smaller one claims the space. The claim is made cell by cell from the areas,
+    so it is exact unless the boundaries of two overlapping regions cross the same cell.
+
+    Args:
+        vertices: ``(V, 2)`` in grid coordinates (m).
+        solids: Closed segment list ``(S_s, 2)`` of each region, inside on the left; may be
+            empty.
+        materials: Material number, at least 1, of each region.
+        x_nodes: Grid node coordinates ``(n1 + 1,)``.
+        y_nodes: ``(n2 + 1,)``.
+
+    Returns:
+        Fractions and materials ``(n1, n2)``; ``volume`` and ``covered`` are areas (m^2).
+
+    Raises:
+        ValueError: If a material number is missing or below 1.
+    """
+    if len(materials) != len(solids) or min(materials, default=1) < 1:
+        raise ValueError("need one material number >= 1 per solid")
+    shape = (len(x_nodes) - 1, len(y_nodes) - 1)
+    size = []
+    for segments in solids:
+        p, q = vertices[segments[:, 0]], vertices[segments[:, 1]]
+        size.append(abs(float(np.sum(p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]))))
+    claimed = np.zeros(shape, dtype=np.float32)
+    total, covered = np.zeros(len(solids)), np.zeros(len(solids))
+    shares: dict[int, list[tuple[tuple[slice, slice], NDArray[np.float32]]]] = {}
+    for s in np.argsort(np.array(size), kind="stable"):
+        if not len(solids[s]):
+            continue
+        points = vertices[solids[s]].reshape(-1, 2)
+        window = []
+        for axis, nodes in enumerate((x_nodes, y_nodes)):
+            first = int(np.searchsorted(nodes, np.min(points[:, axis]), side="right")) - 1
+            last = int(np.searchsorted(nodes, np.max(points[:, axis]), side="left"))
+            first = min(max(first, 0), len(nodes) - 2)
+            window.append(slice(first, min(max(last, first + 1), len(nodes) - 1)))
+        i, j = window
+        xs, ys = x_nodes[i.start : i.stop + 1], y_nodes[j.start : j.stop + 1]
+        phi = fraction_2d(vertices, solids[s], xs, ys)
+        share = np.clip(np.minimum(phi, 1.0 - claimed[i, j]), 0.0, 1.0)
+        claimed[i, j] += share
+        area = np.outer(np.diff(xs), np.diff(ys))
+        total[s] = float(np.sum(phi * area))
+        covered[s] = max(total[s] - float(np.sum(share * area)), 0.0)
+        shares.setdefault(materials[s], []).append(((i, j), share))
+    best = np.zeros(shape, dtype=np.float32)
+    material = np.zeros(shape, dtype=np.int32)
+    for value, pieces in shares.items():  # in the order of their first claim
+        summed = np.zeros(shape, dtype=np.float32)
+        for window_, share in pieces:
+            summed[window_] += share
+        wins = summed > best + _TIE
+        best[wins] = summed[wins]
+        material[wins] = value
+    return SolidFractions(np.clip(claimed, 0.0, 1.0), material, total, covered)
 
 
 def fill_materials(material: NDArray[np.int32], mask: NDArray[np.bool_]) -> NDArray[np.int32]:

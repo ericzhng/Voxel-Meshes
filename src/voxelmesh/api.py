@@ -13,7 +13,7 @@ from voxelmesh.export import read_cgns
 from voxelmesh.frame import Frame
 from voxelmesh.geometry.features import snap_coordinates
 from voxelmesh.geometry.model import Solid, TriSurface
-from voxelmesh.geometry.region import PolyRegion
+from voxelmesh.geometry.region import PolyRegion, RegionSolid
 from voxelmesh.geometry.validate import check_surface
 from voxelmesh.grid import RectilinearGrid
 from voxelmesh.io.cad import SUFFIXES as CAD_SUFFIXES
@@ -48,6 +48,7 @@ __all__ = [
     "NamedSet",
     "PolyRegion",
     "RectilinearGrid",
+    "RegionSolid",
     "Solid",
     "TriSurface",
     "VoxelMesh",

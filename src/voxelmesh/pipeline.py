@@ -9,7 +9,7 @@ Copyright: (c) 2026 Hui Zhang. All rights reserved.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -23,9 +23,9 @@ from voxelmesh.export import write_cgns
 from voxelmesh.frame import Frame
 from voxelmesh.geometry.features import snap_coordinates
 from voxelmesh.geometry.implicit import TAG_NAMES, implicit_loops
-from voxelmesh.geometry.model import TriSurface
-from voxelmesh.geometry.region import PolyRegion
-from voxelmesh.geometry.section import region_from_planar_surface, slice_surface
+from voxelmesh.geometry.model import Solid, TriSurface
+from voxelmesh.geometry.region import PolyRegion, RegionSolid
+from voxelmesh.geometry.section import region_from_planar_surface, slice_solids
 from voxelmesh.geometry.validate import check_surface, require_closed
 from voxelmesh.grid import RectilinearGrid, build_grid
 from voxelmesh.grid.refinement import Zone
@@ -41,7 +41,12 @@ from voxelmesh.stats import mesh_statistics
 from voxelmesh.units import unit_scale
 from voxelmesh.voxelize import fraction_3d
 from voxelmesh.voxelize.fraction2d import fraction_2d
-from voxelmesh.voxelize.materials import SolidFractions, fill_materials, fraction_solids
+from voxelmesh.voxelize.materials import (
+    SolidFractions,
+    fill_materials,
+    fraction_regions,
+    fraction_solids,
+)
 from voxelmesh.voxelize.winding import fraction_winding
 
 _log = logging.getLogger(__name__)
@@ -134,7 +139,7 @@ def load_geometry(job: MeshJob, check: bool = True) -> Geometry:
                 return surface
         return require_closed(surface)
     if spec.slice is not None:
-        return slice_surface(require_closed(surface), spec.slice.point, spec.slice.normal)
+        return slice_solids(require_closed(surface), spec.slice.point, spec.slice.normal)
     return region_from_planar_surface(surface, job.frame.normal)
 
 
@@ -227,7 +232,7 @@ def suggest_size(job: MeshJob, geometry: Geometry) -> float | None:
 
 
 def material_table(job: MeshJob, geometry: Geometry) -> tuple[list[str], list[int]]:
-    """Materials of a model with several solids.
+    """Materials of a model with several solids, or a 2D model with several faces.
 
     Materials of ``job.materials`` come first, in their order; every solid they leave out is a
     material of its own.
@@ -243,7 +248,7 @@ def material_table(job: MeshJob, geometry: Geometry) -> tuple[list[str], list[in
     Raises:
         ValueError: For an unknown or doubly used solid, or materials given for one solid.
     """
-    solids = geometry.solids if isinstance(geometry, TriSurface) else ()
+    solids: Sequence[Solid | RegionSolid] = geometry.solids
     if not solids:
         if job.materials:
             raise ValueError("materials need a model with several solids")
@@ -279,16 +284,24 @@ def material_table(job: MeshJob, geometry: Geometry) -> tuple[list[str], list[in
     return names, number
 
 
-def _material_volumes(
-    geometry: TriSurface, number: list[int], found: SolidFractions
-) -> list[float]:
-    """Volume (m^3) that each material should have, after overlaps are given away."""
+def _solid_sizes(geometry: Geometry) -> list[float]:
+    """Volume (m^3), or area (m^2) in 2D, of each solid of the model."""
+    if isinstance(geometry, TriSurface):
+        return [
+            geometry.solid_surface(i).volume() if s.exact_volume is None else s.exact_volume
+            for i, s in enumerate(geometry.solids)
+        ]
+    return [
+        geometry.area(s.segments) if s.exact_area is None else s.exact_area for s in geometry.solids
+    ]
+
+
+def _material_volumes(geometry: Geometry, number: list[int], found: SolidFractions) -> list[float]:
+    """Volume or area that each material should have, after overlaps are given away."""
     volumes = [0.0] * max(number)
     overlapped = []
-    for index, solid in enumerate(geometry.solids):
-        exact = solid.exact_volume
-        if exact is None:
-            exact = geometry.solid_surface(index).volume()
+    solids: Sequence[Solid | RegionSolid] = geometry.solids
+    for index, (solid, exact) in enumerate(zip(solids, _solid_sizes(geometry), strict=True)):
         volumes[number[index] - 1] += max(exact - float(found.covered[index]), 0.0)
         if found.covered[index] > _OVERLAP * found.volume[index]:
             overlapped.append(solid.name)
@@ -379,20 +392,26 @@ def run(
     report(0.25, f"computing inside fractions of {grid.n_cells} cells")
     local = frame.to_local(geometry.vertices)
     material, material_volumes = None, None
-    if isinstance(geometry, TriSurface) and geometry.solids:
-        x, y, z = grid.nodes
-        found = fraction_solids(
-            local,
-            [s.triangles for s in geometry.solids],
-            number,
-            x,
-            y,
-            z,
-            job.voxelize.samples_per_axis,
-        )
+    if geometry.solids:
+        found: SolidFractions
+        if isinstance(geometry, TriSurface):
+            x, y, z = grid.nodes
+            found = fraction_solids(
+                local,
+                [s.triangles for s in geometry.solids],
+                number,
+                x,
+                y,
+                z,
+                job.voxelize.samples_per_axis,
+            )
+            pieces, tags = local[geometry.triangles], geometry.face_tag
+        else:
+            x, y = grid.nodes
+            found = fraction_regions(local, [s.segments for s in geometry.solids], number, x, y)
+            pieces, tags = local[geometry.segments], geometry.edge_tag
         material, fraction = found.material, found.fraction
         material_volumes = _material_volumes(geometry, number, found)
-        pieces, tags = local[geometry.triangles], geometry.face_tag
         reference = sum(material_volumes)
     else:
         pieces, tags, reference, fraction = _fractions(job, grid, geometry, local)
