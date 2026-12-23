@@ -49,6 +49,12 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
 - **Web UI:** import and view models, name materials, set the frame and grid profiles, apply, inspect the voxel
   mesh (fraction colouring, clip plane), pick sets, save CGNS and save or reopen projects. Built with trame + VTK on top of the core library.
 
+## Hosting
+
+The web UI can run on a server for invited people: each signed-in person gets a container of
+their own, with their own files and memory limit. Meshing runs in a separate process, so it can
+be cancelled. See [docs/HOSTING.md](docs/HOSTING.md).
+
 ## Architecture
 
 ```
@@ -57,6 +63,8 @@ src/voxelmesh_web/   trame web UI; depends only on voxelmesh.api
 tests/               pytest suite
 docs/PLAN.md         design, decisions and implementation notes
 docs/FORMAT.md       layout of the compact solver file, with reading examples
+docs/HOSTING.md      running the web UI on a server
+deploy/              container image and sign-in setup for that server
 docs/KERNELS.md      kernel interfaces for the later C++ port
 benchmarks/          baseline timings (RESULTS.md)
 examples/            sample YAML jobs, STEP models and a finite-difference solver
