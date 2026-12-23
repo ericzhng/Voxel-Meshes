@@ -1364,3 +1364,13 @@ def test_reference_colours_in_the_key_match_the_drawing(tmp_path: Path) -> None:
         ("reference_e1", "direction"),
     ):
         assert actors[actor].prop.color.hex_rgb.lower() == REFERENCE_COLORS[key].lower(), actor
+
+
+def test_drawer_width_is_a_state_value_the_view_can_change() -> None:
+    from voxelmesh_web.controller import DRAWER_WIDTH, view_state
+
+    server, _ = create_server("voxelmesh-test")
+    assert view_state()["drawer_width"] == DRAWER_WIDTH
+    assert server.state.drawer_width == DRAWER_WIDTH
+    server.state.drawer_width = 420  # what dragging the edge does
+    assert server.state.drawer_width == 420

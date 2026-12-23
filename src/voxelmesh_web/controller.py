@@ -64,6 +64,7 @@ GEOMETRY_KEYS = (
     "slice_normal",
     *FORMULA_KEYS,
 )
+DRAWER_WIDTH = 340  # px, the default width of the tree and form panel at the left
 # Display options that belong to a project, besides the job settings.
 VIEW_KEYS = (
     "clip_enabled",
@@ -125,6 +126,7 @@ def view_state() -> dict[str, Any]:
     """State keys that only concern the display."""
     return {
         "node": "geometry",
+        "drawer_width": DRAWER_WIDTH,
         "tree_open": ["grid", "segments", "zones", "sets"],
         "model_name": "",
         "message": "",

@@ -23,7 +23,7 @@ from trame_server.utils import asynchronous
 
 from voxelmesh import api
 from voxelmesh_web import picking
-from voxelmesh_web.controller import GEOMETRY_KEYS, VIEW_KEYS, Controller
+from voxelmesh_web.controller import DRAWER_WIDTH, GEOMETRY_KEYS, VIEW_KEYS, Controller
 from voxelmesh_web.mathml import to_mathml
 from voxelmesh_web.render import CameraState, Scene
 from voxelmesh_web.state import (
@@ -455,7 +455,7 @@ def create_server(name: str = "voxelmesh") -> tuple[Any, Controller]:
         client.Style(_STYLE)
         build_toolbar(actions)
         build_project_dialogs(actions)
-        with v3.VNavigationDrawer(permanent=True, width=340):
+        with v3.VNavigationDrawer(permanent=True, width=("drawer_width", DRAWER_WIDTH)):
             build_drawer(actions)
         with (
             v3.VMain(),

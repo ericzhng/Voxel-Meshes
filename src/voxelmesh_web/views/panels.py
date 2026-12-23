@@ -12,9 +12,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from trame.widgets import html
+from trame.widgets import client, html
 from trame.widgets import vuetify3 as v3
 
+from voxelmesh_web.controller import DRAWER_WIDTH
 from voxelmesh_web.render import REFERENCE_COLORS
 from voxelmesh_web.state import FORMULA_SHAPES, REFERENCE_LINE_ITEMS, REFERENCE_TILT_ITEMS
 from voxelmesh_web.views.shell import ACCEPT, DOWNLOAD_CGNS, DOWNLOAD_PROJECT
@@ -623,6 +624,44 @@ def _tree(actions: dict[str, Callable[..., Any]]) -> None:
         _leaf("Export", "save", "mdi-content-save-outline")
 
 
+# Drag the strip at the right edge of the drawer to change its width (state ``drawer_width``);
+# a double click puts it back. The 3D view is told to resize while the edge moves.
+_RESIZE_SCRIPT = """
+(() => {
+  const least = 240, start = __START__;
+  let drag = false, pending = false;
+  const resize = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; window.dispatchEvent(new Event("resize")); });
+  };
+  const set = (w) => {
+    const t = window.trame;
+    if (t && t.state) t.state.set("drawer_width", Math.round(w));
+    resize();
+  };
+  document.addEventListener("mousedown", (e) => {
+    if (!e.target || e.target.id !== "drawer-handle") return;
+    drag = true;
+    document.body.style.userSelect = "none";
+    e.preventDefault();
+  });
+  document.addEventListener("dblclick", (e) => {
+    if (e.target && e.target.id === "drawer-handle") set(start);
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (drag) set(Math.min(Math.max(e.clientX, least), window.innerWidth * 0.6));
+  });
+  window.addEventListener("mouseup", () => {
+    if (!drag) return;
+    drag = false;
+    document.body.style.userSelect = "";
+    resize();
+  });
+})();
+"""
+
+
 def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
     """Create the model tree and, below it, the form of the selected node.
 
@@ -639,6 +678,12 @@ def build_drawer(actions: dict[str, Callable[..., Any]]) -> None:
         ("results", "Results", _result_panel),
         ("sets", "Sets", _sets_panel),
         ("save", "Export", _save_panel),
+    )
+    client.Script(_RESIZE_SCRIPT.replace("__START__", str(DRAWER_WIDTH)))
+    html.Div(
+        id="drawer-handle",
+        title="Drag to change the width; double click to reset",
+        style="position:absolute;top:0;right:0;bottom:0;width:6px;cursor:col-resize;z-index:10",
     )
     with html.Div(classes="d-flex flex-column", style="height:100%"):
         with html.Div(style="flex:0 0 auto;max-height:55%;overflow-y:auto"):
