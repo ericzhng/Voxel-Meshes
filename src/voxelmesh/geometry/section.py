@@ -147,17 +147,17 @@ def slice_surface(
             f"and the plane is at {float(np.dot(point, unit)) * 1e3:.4g} mm"
         )
     pairs = np.stack([f[cut][:, [0, 1]], f[cut][:, [1, 2]], f[cut][:, [2, 0]]], axis=1)
-    crossing = above[pairs[..., 0]] != above[pairs[..., 1]]
-    ends = np.sort(pairs[crossing].reshape(len(cut), 2, 2), axis=2)
+    # With the solid to the left (normal x outward triangle normal), a segment starts on the edge
+    # that goes below the plane and ends on the one that comes back. This holds also for a
+    # segment of no length, where the plane passes through a mesh vertex.
+    head, tail = above[pairs[..., 0]], above[pairs[..., 1]]
+    down, up = pairs[head & ~tail], pairs[~head & tail]
+    ends = np.sort(np.stack([down, up], axis=1), axis=2)
     keys = ends[..., 0] * len(surface.vertices) + ends[..., 1]
     _, first, inverse = np.unique(keys.ravel(), return_index=True, return_inverse=True)
     a, b = ends.reshape(-1, 2)[first].T
     t = (d[a] / (d[a] - d[b]))[:, None]
     points = surface.vertices[a] + t * (surface.vertices[b] - surface.vertices[a])
     segments = inverse.reshape(len(cut), 2)
-    # The solid must lie to the left: run along normal x (outward triangle normal).
-    direction = np.cross(unit, surface.area_vectors()[cut])
-    along = np.einsum("ij,ij->i", points[segments[:, 1]] - points[segments[:, 0]], direction)
-    segments = np.where((along < 0)[:, None], segments[:, ::-1], segments)
     keep = segments[:, 0] != segments[:, 1]
     return PolyRegion(points, segments[keep], surface.face_tag[cut][keep], unit, surface.tag_names)

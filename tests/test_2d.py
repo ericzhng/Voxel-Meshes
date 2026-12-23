@@ -110,6 +110,29 @@ def test_planar_surface_and_slice() -> None:
         region_from_planar_surface(shapes.box())
 
 
+def _ringed_prism(n: int = 24) -> TriSurface:
+    """A closed unit-radius prism with a ring of vertices at mid height."""
+    angle = 2 * np.pi * np.arange(n) / n
+    ring = np.stack([np.cos(angle), np.sin(angle)], axis=1)
+    vertices = np.vstack(
+        [np.column_stack([ring, np.full(n, z)]) for z in (0.0, 1.0, 2.0)] + [[0, 0, 0], [0, 0, 2]]
+    )
+    triangles = []
+    for i in range(n):
+        j = (i + 1) % n
+        for low in (0, n):
+            triangles += [[low + i, low + j, low + j + n], [low + i, low + j + n, low + i + n]]
+        triangles += [[3 * n, j, i], [3 * n + 1, 2 * n + i, 2 * n + j]]
+    return TriSurface.create(vertices, np.array(triangles))
+
+
+@pytest.mark.parametrize("normal", [[0, 0, 1], [0, 0, -1]])
+def test_slice_through_mesh_vertices_is_closed(normal: list[float]) -> None:
+    n = 24
+    cut = slice_surface(_ringed_prism(n), [0, 0, 1.0], normal)
+    assert cut.area() == pytest.approx(0.5 * n * np.sin(2 * np.pi / n), rel=1e-12)
+
+
 def test_slice_job(tmp_path: Path) -> None:
     path = tmp_path / "box.stl"
     write_stl(shapes.box((0, 0, 0), (0.04, 0.02, 0.01)), path)
