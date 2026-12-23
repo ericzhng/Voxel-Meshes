@@ -69,6 +69,8 @@ REFERENCE_COLORS = {
     "direction": "#7048e8",  # violet, dotted: the meshing direction e1
 }
 REGION_COLOR = "#2f9e44"  # the region of the segment form
+CHOSEN_COLOR = "#ff6f00"  # the CAD faces picked in a form
+_FACE_LIFT = 1e-3  # they are drawn this fraction of the model size above its surface
 _REFERENCE_MARGIN = 0.25  # the 3D reference plane overhangs the grid box by this fraction per side
 
 
@@ -816,6 +818,33 @@ class Scene:
         self._put("solids", data, scalars="rgb", rgb=True, opacity=0.5, ambient=0.45, diffuse=0.65)
         if lines.n_cells:
             self._put("solid_edges", lines, color=_EDGE_COLOR, line_width=2, lighting=False)
+
+    def show_faces(self, geometry: api.Geometry, ids: Sequence[int]) -> None:
+        """Highlight CAD faces of the model (2D: its edges).
+
+        Args:
+            geometry: Surface or region.
+            ids: Face or edge ids.
+        """
+        if isinstance(geometry, api.TriSurface):
+            triangles, tags = geometry.all_triangles()
+            corners = geometry.vertices[triangles[np.isin(tags, ids)]]
+            if not len(corners):
+                return
+            # Lifted a little off the surface below, which would otherwise show through.
+            normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+            normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-300)
+            lift = _FACE_LIFT * float(np.max(np.ptp(geometry.vertices, axis=0)))
+            points = (corners + lift * normals[:, None, :]).reshape(-1, 3)
+            data = pv.PolyData.from_regular_faces(points, np.arange(len(points)).reshape(-1, 3))
+            self._put("chosen_faces", data, color=CHOSEN_COLOR, lighting=False)
+            return
+        segments, tags = geometry.all_segments()
+        chosen = segments[np.isin(tags, ids)]
+        if len(chosen):
+            lines = np.column_stack([np.full(len(chosen), 2), chosen]).ravel()
+            data = pv.PolyData(geometry.vertices, lines=lines)
+            self._put("chosen_edges", data, color=CHOSEN_COLOR, line_width=6, lighting=False)
 
     def show_mesh(
         self,

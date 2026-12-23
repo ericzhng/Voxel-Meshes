@@ -22,6 +22,7 @@ from numpy.typing import NDArray
 
 from voxelmesh import api
 from voxelmesh_web import picking, project, snapping
+from voxelmesh_web.forms import form_state, refinement_zone, set_rule
 from voxelmesh_web.gridlines import (
     line_warnings,
     new_positions,
@@ -268,8 +269,7 @@ def view_state() -> dict[str, Any]:
         "picked_count": 0,
         "set_name": "",
         "set_kind": "face",
-        "set_type": "normal",
-        "set_value": "+e3",
+        **form_state(),
         "save_path": "results/mesh.cgns",
         "project_name": "",
         "unsaved": False,
@@ -418,6 +418,9 @@ class Controller:
                 else None,
             )
             self.scene.show_sets(mesh, self.result.sets, clip)
+        chosen = self._chosen_faces()
+        if self.geometry is not None and chosen:
+            self.scene.show_faces(self.geometry, chosen)
         self.state["mesh_note"] = (
             "Large mesh: flat faces are joined and cell edges hidden in this view."
             if mesh is not None and self.scene.merged
@@ -609,10 +612,30 @@ class Controller:
         self.state["model_name"] = "formula" if self.state["source"] == "implicit" else name
         self.state["message"] = f"Loaded {self.state['model_name']}"
         self.state["face_ids"] = [int(t) for t in np.unique(tags)]
+        self._list_faces(geometry)
         self.state["stats"] = []
         self._list_solids()
         self.preview_grid()
         self.redraw(reset_camera=True)
+
+    def _chosen_faces(self) -> list[int]:
+        """The CAD faces picked in the form that is open."""
+        node = self.state["node"]
+        if node == "zones" and self.state["zone_kind"] == "cad_faces":
+            return [int(t) for t in self.state["zone_faces"]]
+        if node == "sets" and self.state["set_type"] == "cad_faces":
+            return [int(t) for t in self.state["rule_faces"]]
+        return []
+
+    def _list_faces(self, geometry: api.Geometry) -> None:
+        """The CAD faces (2D: edges) and the extent, for the rule and zone forms."""
+        word = "Face" if isinstance(geometry, api.TriSurface) else "Edge"
+        names = geometry.tag_names
+        items = [{"title": names.get(t, f"{word} {t}"), "value": t} for t in self.state["face_ids"]]
+        self.state["face_items"] = items
+        self.state["rule_faces"] = self.state["zone_faces"] = []
+        low, high = geometry.vertices.min(axis=0), geometry.vertices.max(axis=0)
+        self.state["model_box"] = [float(v) / 1e-3 for v in (*low, *high)]
 
     # -- plane cut -------------------------------------------------------------------------
     def _slice_normal(self) -> NDArray[np.float64]:
@@ -838,6 +861,8 @@ class Controller:
             return
         job = self._job()
         frame = api.make_frame(job.frame, self.geometry)
+        local = frame.to_local(self.geometry.vertices)[:, : frame.dimension]
+        self.state["grid_box"] = [float(v) / 1e-3 for v in (*local.min(axis=0), *local.max(axis=0))]
         self._list_lines(job, frame)  # first: the grid may refuse the settings
         grid = api.make_grid(job, self.geometry, frame, cell_budget=None)
         self.state["plot_svg"] = spacing_svg(grid)
@@ -1036,16 +1061,9 @@ class Controller:
             raise
         self.redraw()
 
-    def add_refinement(self, kind: str, value: str, h_min: str, d_min: str, d_max: str) -> None:
-        """Append a refinement zone; ``value`` is YAML for the chosen kind."""
-        near = yaml.safe_load(value)
-        zone = {
-            "near": {kind: near},
-            "h_min": float(h_min),  # millimetres, like every length in the form
-            "d_min": float(d_min or 0),
-            "d_max": float(d_max or 0),
-        }
-        self.state["refinement"] = [*self.state["refinement"], zone]
+    def add_refinement(self) -> None:
+        """Append the refinement zone of the form."""
+        self.state["refinement"] = [*self.state["refinement"], refinement_zone(self.state)]
 
     def remove(self, key: str, index: int) -> None:
         """Delete an entry of ``segments``, ``refinement`` or ``sets``."""
@@ -1175,10 +1193,9 @@ class Controller:
             raise
 
     def add_rule_set(self) -> None:
-        """Create a set from the rule form; the value is parsed as YAML."""
-        value = yaml.safe_load(str(self.state["set_value"]))
-        select = {self.state["set_type"]: value}
-        self._append_set(self.state["set_name"], self.state["set_kind"], select)
+        """Create a set from the rule form."""
+        rule = set_rule(self.state)
+        self._append_set(self.state["set_name"], self.state["set_kind"], rule)
         self.state["set_name"] = ""
 
     def add_picked_set(self) -> None:
@@ -1471,6 +1488,7 @@ class Controller:
             "set_name",
             "project_name",
             "error",
+            *form_state(),
         ):
             self.state[key] = defaults[key]
         self.geometry, self.result, self._loaded = None, None, ()

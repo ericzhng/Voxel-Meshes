@@ -633,6 +633,46 @@ def _segment_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _button("Add region", actions["add_segment"], primary=True)
 
 
+def _choose(key: str, label: str, items: str, **extra: Any) -> None:
+    """A selection whose entries are the page expression ``items``."""
+    v3.VSelect(v_model=(key,), label=label, items=(items,), hide_details=True, **_DENSE, **extra)
+
+
+def _many(key: str, label: str, items: str, **extra: Any) -> None:
+    """A selection of several entries, shown as removable chips."""
+    _choose(key, label, items, multiple=True, chips=True, closable_chips=True, **extra)
+
+
+def _coordinates(
+    keys: tuple[str, ...], labels: tuple[str, ...], fallbacks: tuple[str, ...]
+) -> None:
+    """Number fields side by side; an empty one shows the page expression it stands for."""
+    with _row():
+        for key, label, fallback in zip(keys, labels, fallbacks, strict=True):
+            with _cell(v_if=f"dimension === 3 || !'{key}'.startsWith('zone_z')"):
+                _field(
+                    key,
+                    label,
+                    placeholder=(fallback,),
+                    persistent_placeholder=True,
+                )
+
+
+def _end(box: str, axis: int, end: int) -> str:
+    """One side of the box ``[low..., high...]`` in the page, as short text."""
+    index = f"{end} * {box}.length / 2 + {axis}"
+    return f"{box}.length ? String(+{box}[{index}].toPrecision(6)) : ''"
+
+
+def _box_fields(prefix: str, box: str, names: tuple[str, ...]) -> None:
+    for axis, (letter, name) in enumerate(zip("xyz", names, strict=True)):
+        _coordinates(
+            (f"{prefix}_{letter}0", f"{prefix}_{letter}1"),
+            (f"{name} from", f"{name} to"),
+            (_end(box, axis, 0), _end(box, axis, 1)),
+        )
+
+
 def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note("Use smaller cells near a plane, a box or CAD faces.")
     _select(
@@ -640,7 +680,24 @@ def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
         "Refine near",
         _options(("A plane", "plane"), ("A box", "box"), ("CAD faces", "cad_faces")),
     )
-    _field("zone_value", "Where", "Plane {axis: e1, coordinate: 0}; faces [3, 4]")
+    with html.Div(v_if="zone_kind === 'plane'"), _row():
+        with _cell():
+            _choose("zone_axis", "Across axis", "['e1', 'e2', 'e3'].slice(0, dimension)")
+        with _cell():
+            _field("zone_at", "At", suffix="mm")
+    html.Div(
+        "The model spans {{ +grid_box[Number(zone_axis.slice(1)) - 1].toPrecision(6) }} to "
+        "{{ +grid_box[Number(zone_axis.slice(1)) - 1 + grid_box.length / 2].toPrecision(6) }} "
+        "mm along {{ zone_axis }}",
+        v_if="zone_kind === 'plane' && grid_box.length",
+        classes="text-caption text-medium-emphasis mb-2",
+    )
+    with html.Div(v_if="zone_kind === 'box'"):
+        _note("Along the grid axes, mm. An empty field reaches the end of the model.")
+        _box_fields("zone", "grid_box", ("e1", "e2", "e3"))
+    with html.Div(v_if="zone_kind === 'cad_faces'"):
+        _many("zone_faces", "CAD faces", "face_items")
+        _note("The chosen faces are shown in orange.")
     _field("zone_h_min", "Smallest cell size", suffix="mm")
     with _row():
         with _cell():
@@ -648,6 +705,59 @@ def _zone_panel(actions: dict[str, Callable[..., Any]]) -> None:
         with _cell():
             _field("zone_d_max", "Normal from", suffix="mm")
     _button("Add zone", actions["add_zone"], primary=True)
+
+
+_SET_NAMES = "sets.map(s => s.name)"
+_FACE_SET_NAMES = "sets.filter(s => s.kind === 'face').map(s => s.name)"
+_MATERIAL_NAMES = "material_legend.map(m => m.name)"
+_DIRECTIONS = "['+e1', '-e1', '+e2', '-e2', '+e3', '-e3'].slice(0, 2 * dimension)"
+_SIDES = "['e1_min', 'e1_max', 'e2_min', 'e2_max', 'e3_min', 'e3_max'].slice(0, 2 * dimension)"
+
+
+def _rule_fields() -> None:
+    """The fields of the chosen rule."""
+    with html.Div(v_if="set_type === 'normal'"), _row():
+        with _cell():
+            _choose("rule_direction", "Direction", _DIRECTIONS)
+        with _cell():
+            _field("rule_angle", "Within", suffix="deg")
+    with html.Div(v_if="set_type === 'side'"):
+        _choose("rule_side", "Side", _SIDES)
+    with html.Div(v_if="set_type === 'box'"):
+        _note("Global coordinates, mm. An empty field reaches the end of the model.")
+        _box_fields("rule", "model_box", ("X", "Y", "Z"))
+    with html.Div(v_if="set_type === 'sphere' || set_type === 'half_space'"):
+        _note("{{ set_type === 'sphere' ? 'Centre' : 'A point of the plane' }}, global mm.")
+        with _row():
+            for axis, letter in enumerate("xyz"):
+                with _cell():
+                    _field(
+                        f"rule_c{letter}",
+                        letter.upper(),
+                        placeholder=(
+                            f"model_box.length ? String(+((model_box[{axis}] + "
+                            f"model_box[{axis} + 3]) / 2).toPrecision(6)) : ''",
+                        ),
+                        persistent_placeholder=True,
+                    )
+    with html.Div(v_if="set_type === 'sphere'"):
+        _field("rule_radius", "Radius", suffix="mm")
+    with html.Div(v_if="set_type === 'half_space'"):
+        _choose("rule_normal", "Keep the side towards", "['+x', '-x', '+y', '-y', '+z', '-z']")
+    with html.Div(v_if="set_type === 'cad_faces'"):
+        _many("rule_faces", "CAD faces", "face_items")
+        _note("The chosen faces are shown in orange.")
+    with html.Div(v_if="set_type === 'material' || set_type === 'interface'"):
+        _choose("rule_material", "Material", _MATERIAL_NAMES)
+    with html.Div(v_if="set_type === 'interface'"):
+        _choose("rule_material_2", "Meeting (empty = any other)", _MATERIAL_NAMES, clearable=True)
+    with html.Div(v_if="set_type === 'from'"):
+        _choose("rule_set", "Set", _SET_NAMES)
+    with html.Div(v_if="set_type === 'between'"):
+        _choose("rule_first", "First face set", _FACE_SET_NAMES)
+        _choose("rule_second", "Second face set", _FACE_SET_NAMES)
+    with html.Div(v_if="['union', 'intersection', 'difference'].includes(set_type)"):
+        _many("rule_sets", "Sets, in order", _SET_NAMES)
 
 
 def _apply_panel(actions: dict[str, Callable[..., Any]]) -> None:
@@ -703,30 +813,13 @@ def _sets_panel(actions: dict[str, Callable[..., Any]]) -> None:
         _button("Create set", actions["add_picked"], primary=True)
         _button("Clear", actions["clear_picked"])
     _heading("Or select by rule")
-    _select(
+    _choose(
         "set_type",
         "Rule",
-        _options(
-            ("Faces pointing along", "normal"),
-            ("Side of the grid", "side"),
-            ("Inside a box", "box"),
-            ("Inside a sphere", "sphere"),
-            ("One side of a plane", "half_space"),
-            ("On CAD faces", "cad_faces"),
-            ("Cells of a material", "material"),
-            ("Nodes where materials meet", "interface"),
-            ("Edges or nodes of a set", "from"),
-            ("Between two sets", "between"),
-            ("Union of sets", "union"),
-            ("Intersection of sets", "intersection"),
-            ("Difference of sets", "difference"),
-        ),
+        "set_type_items.filter(i => (!i.only || i.only === set_kind) "
+        "&& (!i.needs || material_legend.length))",
     )
-    _field(
-        "set_value",
-        "Value",
-        "For example +e3, e1_min, [1, 2] or a material name; boxes, spheres and points are in mm",
-    )
+    _rule_fields()
     _button("Create from rule", actions["add_rule"])
     _check("auto_patches", "One patch per CAD face")
     with html.Div(v_for="(s, i) in sets", key="s.name", classes="d-flex align-center mt-2"):
@@ -879,7 +972,8 @@ def _tree(actions: dict[str, Callable[..., Any]]) -> None:
                 _removable(
                     "refinement",
                     "zones",
-                    "Object.keys(x.near)[0] + ', h_min ' + x.h_min",
+                    "({plane: 'Plane', box: 'Box', cad_faces: 'CAD faces'})"
+                    "[Object.keys(x.near)[0]] + ', ' + x.h_min + ' mm'",
                     actions,
                 )
         _leaf("Meshing", "apply", "mdi-play-circle-outline", done="stats.length")

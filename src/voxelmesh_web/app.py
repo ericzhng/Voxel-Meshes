@@ -33,6 +33,7 @@ from voxelmesh_web.controller import (
     VIEW_KEYS,
     Controller,
 )
+from voxelmesh_web.forms import allowed_rule
 from voxelmesh_web.jobs import CancelledError, ProcessRunner, Runner
 from voxelmesh_web.mathml import to_mathml
 from voxelmesh_web.render import CameraState, Scene
@@ -162,11 +163,6 @@ def create_server(
             "seg_end": "",
             "seg_expr": "1 + 4*(s - 0.5)**2",
             "seg_href": "",
-            "zone_kind": "plane",
-            "zone_value": "{axis: e1, coordinate: 0}",
-            "zone_h_min": "",
-            "zone_d_min": "0",
-            "zone_d_max": "",
             "project_path": "",
             "settings_upload": None,
             "formula_preview": formula_region(default_state())[0],
@@ -315,15 +311,7 @@ def create_server(
 
     actions = {
         "add_segment": guarded(add_segment),
-        "add_zone": guarded(
-            lambda: session.add_refinement(
-                state.zone_kind,
-                state.zone_value,
-                state.zone_h_min,
-                state.zone_d_min,
-                state.zone_d_max,
-            )
-        ),
+        "add_zone": guarded(session.add_refinement),
         "remove": guarded(session.remove),
         "use_suggested": guarded(session.use_suggested_size),
         "set_material": guarded(session.set_material),
@@ -480,6 +468,15 @@ def create_server(
         if state.node == "segments":
             session.guard(session.redraw)  # the region of the form is highlighted
 
+    @state.change("set_kind")
+    def on_set_kind(set_kind: str, **_: Any) -> None:
+        state.set_type = allowed_rule(state.set_type, set_kind)
+
+    @state.change("set_type", "zone_kind", "rule_faces", "zone_faces")
+    def on_chosen_faces(**_: Any) -> None:
+        if state.node in ("sets", "zones"):
+            session.guard(session.redraw)  # the chosen CAD faces are highlighted
+
     shown_node = state.node
 
     @state.change("node")
@@ -492,8 +489,9 @@ def create_server(
 
         # The reference and the fixed grid lines are each drawn in their own step only.
         changed = step(node) != step(shown_node)
-        # The region of the segment form and the bodies of the materials form are drawn there.
-        region = bool({"segments", "materials"} & {node, shown_node})
+        # The region of the segment form, the bodies of the materials form and the chosen CAD
+        # faces are each drawn in their own step.
+        region = bool({"segments", "materials", "zones", "sets"} & {node, shown_node})
         # Going back to a step before meshing shows the model again, and forward the mesh.
         swap = session.result is not None and (node in MESH_NODES) != (shown_node in MESH_NODES)
         if swap or region or (changed and {step(node), step(shown_node)} & {"frame", "grid"}):

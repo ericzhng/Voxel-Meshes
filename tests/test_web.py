@@ -100,14 +100,14 @@ def test_load_preview_apply_sets_save(tmp_path: Path) -> None:
     assert "<svg" in session.state["plot_svg"]
     session.apply()
     assert {"name": "cells", "value": "24"} in session.state["stats"]
-    session.state.update(set_name="top", set_type="normal", set_value="+e3")
+    session.state.update(set_name="top", set_type="normal", rule_direction="+e3")
     session.add_rule_set()
     assert session.state["sets"][0]["count"] == 12
-    session.state.update(set_name="both", set_type="union", set_value="[top]")
+    session.state.update(set_name="both", set_type="union", rule_sets=["top"])
     session.add_rule_set()
     session.rename_set(0, "lid")
     assert session.state["sets"][1]["select"] == {"union": ["lid"]}
-    session.state.update(set_name="bad", set_type="side", set_value="e9_min")
+    session.state.update(set_name="bad", set_type="side", rule_side="e9_min")
     session.guard(session.add_rule_set)
     assert "side" in session.state["error"]
     assert len(session.state["sets"]) == 2
@@ -230,7 +230,7 @@ def test_standard_views_and_model_name(tmp_path: Path) -> None:
 def test_set_highlight_is_cut_with_the_mesh(tmp_path: Path) -> None:
     session = _session(tmp_path)
     session.apply()
-    session.state.update(set_name="top", set_type="normal", set_value="+e3")
+    session.state.update(set_name="top", set_type="normal", rule_direction="+e3")
     session.add_rule_set()
     assert session.result is not None
     mesh, top = session.result.mesh, session.result.sets[0]
@@ -277,7 +277,7 @@ def test_project_reopens_with_settings_view_and_model(tmp_path: Path) -> None:
     session.projects = tmp_path / "projects"
     session.load()
     session.apply()
-    session.state.update(set_type="normal", set_value="+e3", set_name="lid", clip_enabled=True)
+    session.state.update(set_type="normal", rule_direction="+e3", set_name="lid", clip_enabled=True)
     session.add_rule_set()
     assert session.result is not None
     cells = session.result.mesh.n_cells
