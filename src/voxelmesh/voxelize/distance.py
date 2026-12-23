@@ -132,7 +132,8 @@ def _unsigned_band(
         ]
     )
     size = np.maximum(high - low, 0)
-    for owner, offset in expand_ranges(np.prod(size, axis=0)):
+    # Smaller blocks than for rays: each pair here takes several hundred bytes on the way.
+    for owner, offset in expand_ranges(np.prod(size, axis=0), 500_000):
         index = np.empty((dim, len(owner)), np.int64)
         rest = offset
         for a in range(dim - 1, -1, -1):
