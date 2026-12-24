@@ -56,3 +56,35 @@ jobs:
           done
           docker logs app
           grep -qi "<html" page.html
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up the server as docs/HOSTING.md describes, with two trial accounts
+        run: |
+          docker rm -f app
+          docker tag voxelmesh:ci voxelmesh:latest
+          sudo swapoff -a  # so that a container has no memory beyond its limit
+          sudo mkdir -p /srv/voxelmesh/users/alice@example.com /srv/voxelmesh/users/bob@example.com
+          sudo chown -R 1000:1000 /srv/voxelmesh/users
+          python -m pip install aiohttp pyyaml
+          python deploy/check_hosting.py --prepare
+          cd deploy
+          printf 'DOMAIN=localhost\nDOCKER_GID=%s\n' "$(stat -c %g /var/run/docker.sock)" > .env
+          docker compose up -d
+          for attempt in $(seq 90); do
+            curl -fsSk -o /dev/null https://localhost/login && break
+            sleep 2
+          done
+      - name: Work through "Check after installing"
+        run: python deploy/check_hosting.py
+      - name: Show what the services said
+        if: failure()
+        run: |
+          docker ps -a
+          (cd deploy && docker compose logs --no-color | tail -n 200)
+          for id in $(docker ps -q --filter ancestor=voxelmesh:latest); do docker logs "$id"; done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: check-shots
+          path: check-shots
