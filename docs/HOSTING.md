@@ -2,10 +2,9 @@
 
 How to run Voxel Meshes on a Linux server so that the people you invite can use it from a browser.
 
-**Status:** the setup in [deploy/](../deploy/) has not been run on a server. CI builds the image,
-checks OpenGL and the CAD library in it, and checks that it serves the page. CI also has steps,
-not yet run, that start Caddy and ShinyProxy with two trial accounts and work through the list
-below. Sign-in through your provider and the certificate for your domain can only be tried on your
+**Status:** the setup in [deploy/](../deploy/) has not been run on a server of its own. CI builds
+the image, starts Caddy and ShinyProxy with two trial accounts, and works through the list below.
+Sign-in through your provider and the certificate for your domain can only be tried on your
 server. Work through [Check after installing](#check-after-installing) before you invite anyone.
 
 ## How it works
@@ -92,8 +91,9 @@ To remove someone, delete their line and restart. Their folder stays until you d
 
 ## Check after installing
 
-No test has covered these on a real server. `deploy/check_hosting.py` tries them in CI; run it
-there only, because the trial settings it writes hold a public password.
+`deploy/check_hosting.py` tries these in CI, with trial accounts and 2 GB per container. Check them
+again on your server. Do not run the script's `--prepare` there: the settings it writes hold a
+public password.
 
 - [ ] The page opens over HTTPS after sign-in, and a mesh can be generated and downloaded.
 - [ ] Two people in two browsers see only their own model and projects.

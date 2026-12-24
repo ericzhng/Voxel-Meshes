@@ -1,10 +1,10 @@
 # Voxel Meshes: Implementation Plan
 
-Status (2026-12-24): M0 to M16 are implemented. Two acceptance conditions of
-[ROADMAP.md](ROADMAP.md) are still open: CI has not passed on the three systems, and the hosted
-app has not run on a server (§10). Python first; performance-critical kernels are compiled with
-Numba and keep a later C++ port possible ([KERNELS.md](KERNELS.md)). This file is the single plan
-of record; the milestones after M9 are detailed in the roadmap.
+Status (2026-12-24): M0 to M16 are implemented and CI passes on Linux, Windows and macOS. One
+acceptance condition of [ROADMAP.md](ROADMAP.md) is still partly open: the hosted app has run in
+CI but not on a server of its own (§10). Python first; performance-critical kernels are compiled
+with Numba and keep a later C++ port possible ([KERNELS.md](KERNELS.md)). This file is the single
+plan of record; the milestones after M9 are detailed in the roadmap.
 
 ## 1. Goal
 
@@ -601,17 +601,18 @@ Open items:
   face patches inside the box ("not boundary elements", expected for a masked structured grid);
   custom field names; missing dimensional exponents; no family name on the zone; and a zero Z
   range in 2D.
-- CI has not passed on macOS. In the run of 2026-12-24 on `feat/hosted-fd` (commit 347a8df) the
-  Windows, Ubuntu and image jobs passed; the macOS jobs got no runner from GitHub, as in the runs
-  before, so macOS is untested. The runs on `main` still stop in the type check.
-- The hosted app has not run on a server. CI builds the image and starts it. The image job also
-  has steps that start Caddy and ShinyProxy and work through
-  [the checklist](HOSTING.md#check-after-installing) with `deploy/check_hosting.py`; they have not
-  run yet. Sign-in through a provider and a certificate for a real domain need a server.
+- CI passes on `feat/hosted-fd` (first on 2026-12-24, commit ef024bf); the runs on `main` still
+  stop in the type check until that branch is merged. GitHub has often given the macOS jobs no
+  runner, which shows as a failed run.
+- The hosted app has not run on a server of its own. CI builds the image, starts Caddy and
+  ShinyProxy with two trial accounts, and works through
+  [the checklist](HOSTING.md#check-after-installing) with `deploy/check_hosting.py`; all of it
+  passed, and a 644 MB download did not raise the server's peak memory. Sign-in through a
+  provider and a certificate for a real domain still need a server.
 - Tried on Windows in hosted mode behind a stand-in proxy (2026-12-23): upload, a refused typed
   path, Cancel and an 8 million cell mesh work, and a 708 MB download raised the server's memory
   by 66 MB (ROADMAP M15). The settings in `deploy/` were also compared with the ShinyProxy
-  documentation, and no error was found. Neither replaces a run on a server.
+  documentation.
 - CGNS compression (`output.compression: gzip`) is off by default. `cgnscheck`, our reader and
   VTK read the files, but VTK opens a chunked file, compressed or not, 15 to 30 times more
   slowly than a contiguous one.

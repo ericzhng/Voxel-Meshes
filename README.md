@@ -4,8 +4,8 @@ Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patch
 
 > **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) and M10 to M16 of
 > [docs/ROADMAP.md](docs/ROADMAP.md) are implemented. The local gate (ruff, mypy `--strict`,
-> pytest) is green, and CI passes on Linux and Windows with Python 3.11 and 3.13. Still open: CI
-> has not run on macOS, and the hosted app has not run on a server. Both, and the deviations from
+> pytest) is green, and CI passes on Linux, Windows and macOS with Python 3.11 and 3.13. Still
+> open: the hosted app has run in CI but not on a server of its own. That, and the deviations from
 > the plan, are listed in [PLAN.md §10](docs/PLAN.md#10-implementation-notes-2026-12-19).
 
 ## Features
