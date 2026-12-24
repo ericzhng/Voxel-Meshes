@@ -109,6 +109,18 @@ def test_upload_mesh_download(tmp_path: Path) -> None:
     _run(tmp_path, scenario)
 
 
+def test_a_file_that_is_no_model_is_said_to_be(tmp_path: Path) -> None:
+    async def scenario(client: Any, transfer: Transfer) -> None:
+        answer = await client.post(
+            "/files/model", params={"token": transfer.token}, data=_form("bad.stl", b"no model")
+        )
+        assert answer.status == 200  # it arrived
+        assert transfer.session.state["error"]
+        assert transfer.session.state["message"] == "Could not load bad.stl"
+
+    _run(tmp_path, scenario)
+
+
 def test_the_token_is_needed(tmp_path: Path) -> None:
     async def scenario(client: Any, transfer: Transfer) -> None:
         for params in ({}, {"token": "guess"}):

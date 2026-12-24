@@ -104,6 +104,8 @@ class Transfer:
             raise web.HTTPBadRequest(text=str(exc)) from exc
         with self.state:  # type: ignore[attr-defined]  # trame's state sends the changes
             self.session.guard(lambda: self.session.use_upload(target))
+            if self.state["error"]:  # the status line still says "Uploading"
+                self.state["message"] = f"Could not load {target.name}"
         return web.json_response({"name": target.name})
 
     async def download(self, request: web.Request) -> web.StreamResponse:
