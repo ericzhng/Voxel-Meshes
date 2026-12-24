@@ -51,7 +51,7 @@ jobs:
         run: |
           docker run -d --name app -p 8080:8080 voxelmesh:ci
           for attempt in $(seq 60); do
-            curl -fsS -o page.html http://localhost:8080/ && break
+            curl -fsSL -o page.html http://localhost:8080/ && break
             sleep 2
           done
           docker logs app
