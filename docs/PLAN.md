@@ -601,12 +601,13 @@ Open items:
   face patches inside the box ("not boundary elements", expected for a masked structured grid);
   custom field names; missing dimensional exponents; no family name on the zone; and a zero Z
   range in 2D.
-- CI has not passed yet. In the run of 2026-12-24 on `feat/hosted-fd` (commit 84fc947) lint,
-  types and the Windows jobs passed; one test failed on Ubuntu, the image job's page check did not
-  follow a redirect, and the macOS jobs got no runner from GitHub. The first two are fixed but
-  have not run in CI, and macOS is untested. The runs on `main` still stop in the type check.
-- The hosted app has not run on a server. CI builds the image and starts it; ShinyProxy and Caddy
-  have not been started. The checklist is in [HOSTING.md](HOSTING.md#check-after-installing).
+- CI has not passed on macOS. In the run of 2026-12-24 on `feat/hosted-fd` (commit 347a8df) the
+  Windows, Ubuntu and image jobs passed; the macOS jobs got no runner from GitHub, as in the runs
+  before, so macOS is untested. The runs on `main` still stop in the type check.
+- The hosted app has not run on a server. CI builds the image and starts it. The image job also
+  has steps that start Caddy and ShinyProxy and work through
+  [the checklist](HOSTING.md#check-after-installing) with `deploy/check_hosting.py`; they have not
+  run yet. Sign-in through a provider and a certificate for a real domain need a server.
 - Tried on Windows in hosted mode behind a stand-in proxy (2026-12-23): upload, a refused typed
   path, Cancel and an 8 million cell mesh work, and a 708 MB download raised the server's memory
   by 66 MB (ROADMAP M15). The settings in `deploy/` were also compared with the ShinyProxy
