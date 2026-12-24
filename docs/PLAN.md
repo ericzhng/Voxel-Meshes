@@ -1,6 +1,6 @@
 # Voxel Meshes: Implementation Plan
 
-Status (2026-12-23): M0 to M16 are implemented. Two acceptance conditions of
+Status (2026-12-24): M0 to M16 are implemented. Two acceptance conditions of
 [ROADMAP.md](ROADMAP.md) are still open: CI has not passed on the three systems, and the hosted
 app has not run on a server (§10). Python first; performance-critical kernels are compiled with
 Numba and keep a later C++ port possible ([KERNELS.md](KERNELS.md)). This file is the single plan
@@ -601,11 +601,12 @@ Open items:
   face patches inside the box ("not boundary elements", expected for a masked structured grid);
   custom field names; missing dimensional exponents; no family name on the zone; and a zero Z
   range in 2D.
-- CI does not pass yet. The runs on `main` stop in the type check, because CI installs newer numpy
-  and vtk stubs than `env_api` has; the macOS jobs got no runner from GitHub. The fixes are on
-  `feat/hosted-fd` and pass with CI's package versions on Windows, but that branch is not pushed.
-- The hosted app has not run on a server: nothing in `deploy/` has been built or started. The
-  checklist is in [HOSTING.md](HOSTING.md#check-after-installing).
+- CI has not passed yet. In the run of 2026-12-24 on `feat/hosted-fd` (commit 84fc947) lint,
+  types and the Windows jobs passed; one test failed on Ubuntu, the image job's page check did not
+  follow a redirect, and the macOS jobs got no runner from GitHub. The first two are fixed but
+  have not run in CI, and macOS is untested. The runs on `main` still stop in the type check.
+- The hosted app has not run on a server. CI builds the image and starts it; ShinyProxy and Caddy
+  have not been started. The checklist is in [HOSTING.md](HOSTING.md#check-after-installing).
 - Tried on Windows in hosted mode behind a stand-in proxy (2026-12-23): upload, a refused typed
   path, Cancel and an 8 million cell mesh work, and a 708 MB download raised the server's memory
   by 66 MB (ROADMAP M15). The settings in `deploy/` were also compared with the ShinyProxy

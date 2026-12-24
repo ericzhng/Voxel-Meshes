@@ -17,7 +17,8 @@ Tool-agnostic instructions for AI coding agents (Claude Code, Antigravity, Gemin
 - **Languages & versions:** Python >= 3.11 now. C++20 later for hot kernels (Part 4 applies once
   `cpp/` exists).
 - **Runtime dependencies (all already in `env_api`):** numpy, scipy, h5py (CGNS/HDF5 writer),
-  gmsh (OpenCASCADE CAD import), meshio, PyYAML. The web UI adds pyvista, vtk, trame, trame-vtk
+  gmsh (OpenCASCADE CAD import), numba (compiled kernels; the NumPy versions run without it),
+  meshio, PyYAML. The web UI adds pyvista, vtk, trame, trame-vtk
   and trame-vuetify. Dev tools: pytest, ruff, mypy, and `cgnscheck` from the conda-forge `cgns`
   package (optional; tests skip without it). Ask before adding anything else (e.g. trimesh,
   pyCGNS).

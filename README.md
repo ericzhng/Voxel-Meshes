@@ -2,11 +2,11 @@
 
 Generate voxel meshes of arbitrary 2D and 3D geometry, with named boundary patches and CGNS export.
 
-> **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) and M10 to M12 of
-> [docs/ROADMAP.md](docs/ROADMAP.md) are implemented; M13 to M16 are planned there. The local gate (ruff, mypy `--strict`,
-> pytest) is green. CI runs on GitHub for Linux, Windows and macOS with Python 3.11 and 3.13.
-> Deviations from the plan are listed in
-> [PLAN.md §10](docs/PLAN.md#10-implementation-notes-2026-12-19).
+> **Status:** milestones M0 to M9 of [docs/PLAN.md](docs/PLAN.md) and M10 to M16 of
+> [docs/ROADMAP.md](docs/ROADMAP.md) are implemented. The local gate (ruff, mypy `--strict`,
+> pytest) is green. Still open: CI has not yet passed on all of Linux, Windows and macOS with
+> Python 3.11 and 3.13, and the hosted app has not run on a server. Both, and the deviations from
+> the plan, are listed in [PLAN.md §10](docs/PLAN.md#10-implementation-notes-2026-12-19).
 
 ## Features
 
@@ -78,8 +78,8 @@ examples/            sample YAML jobs, STEP models and a finite-difference solve
 ```
 
 The core never imports the UI stack, so it can be driven from scripts, a CLI or the web app.
-Hot kernels will be moved to C++ later behind the same NumPy-array interfaces
-([docs/KERNELS.md](docs/KERNELS.md)); the Python versions stay as the reference.
+The hot kernels are compiled with Numba and can move to C++ later behind the same NumPy-array
+interfaces ([docs/KERNELS.md](docs/KERNELS.md)); the NumPy versions stay as the reference.
 
 ## Setup
 
