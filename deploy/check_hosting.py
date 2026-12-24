@@ -95,17 +95,22 @@ def containers() -> dict[str, str]:
     return found
 
 
-def server_peak(cid: str) -> float:
-    """Largest memory (MB) the web server of a container has held."""
+def server_peak(cid: str, reset: bool = False) -> float:
+    """Largest memory (MB) a container's web server has held; ``reset`` starts again from now."""
     code = (
         "import pathlib\n"
         "for p in pathlib.Path('/proc').glob('[0-9]*'):\n"
-        "    a = (p / 'cmdline').read_bytes().split(b'\\0')\n"
-        "    if b'voxelmesh_web' in a:\n"
-        "        s = (p / 'status').read_text()\n"
-        "        print(s.split('VmHWM:')[1].split()[0])\n"
+        "    if b'voxelmesh_web' in (p / 'cmdline').read_bytes().split(b'\\0'):\n"
+        + ("        (p / 'clear_refs').write_text('5')\n" if reset else "")
+        + "        print((p / 'status').read_text().split('VmHWM:')[1].split()[0])\n"
     )
     return int(docker("exec", cid, "/opt/conda/bin/python", "-c", code).split()[0]) / 1000
+
+
+def memory_kills(cid: str) -> int:
+    """Processes of a container the kernel has killed for exceeding its memory limit."""
+    events = docker("exec", cid, "cat", "/sys/fs/cgroup/memory.events")
+    return int(dict(line.split() for line in events.splitlines())["oom_kill"])
 
 
 class Browser:
@@ -404,7 +409,7 @@ async def _checks(browser: Browser, url: str, local: bool, shots: Path, failed: 
         await open_example(tab, "Two-layer slab")
         await set_size(tab, "0.25")
         await mesh(tab, 12_800_000)
-        before = 0.0 if local else server_peak(containers()[USERS[0]])
+        before = 0.0 if local else server_peak(containers()[USERS[0]], reset=True)
         size = await download(tab)
         assert size > 500_000_000, f"download gave {size}"
         if not local:
@@ -413,16 +418,21 @@ async def _checks(browser: Browser, url: str, local: bool, shots: Path, failed: 
             assert rise < MEMORY_RISE, f"the server's memory rose by {rise:.0f} MB"
 
     async def cancel() -> None:
-        await set_size(tab, "0.115")  # 132 million cells
+        await open_example(tab, "Cube")  # one material: slow to mesh, yet within the limit
+        await set_size(tab, "0.25")  # 64 million cells
         await tab.click("button", "Generate mesh")
-        await asyncio.sleep(3)
         await tab.click("button", "Cancel")
         await tab.says("Meshing cancelled", 30)
 
     async def out_of_memory() -> None:
-        await set_size(tab, "0.115")
+        await open_example(tab, "Two-layer slab")
+        await set_size(tab, "0.115")  # 132 million cells of two materials
+        assert not await tab.js("D().body.innerText.includes('stopped unexpectedly')")
+        cid = containers()[USERS[0]]
+        before = memory_kills(cid)
         await tab.click("button", "Generate mesh")
         await tab.says("stopped unexpectedly", 600)
+        assert memory_kills(cid) > before, "it stopped, but not for its memory limit"
         await set_size(tab, "5")
         await mesh(tab, 2_000)  # the page still works
 
@@ -455,7 +465,8 @@ async def _checks(browser: Browser, url: str, local: bool, shots: Path, failed: 
         await sign_in(tab, url, USERS[0])
         await tab.click("button", "Open a project")
         await tab.click(".v-list-item-title", "mine")
-        await tab.says("Opened project mine", 180)
+        await tab.says("Mesh ready: 8,000 cells", 180)  # a meshed project is meshed again
+        assert await tab.js("D().body.innerText.includes('mine')"), "not under its name"
 
     await step("sign in and open the app", lambda: sign_in(tab, url, USERS[0]))
     if failed:
