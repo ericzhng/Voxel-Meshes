@@ -333,6 +333,10 @@ def test_project_names_are_checked_and_not_replaced_silently(tmp_path: Path) -> 
     session.new_project()
     assert not session.save_project("One")
     assert session.save_project("one", overwrite=True)
+    assert session.save_project("ONE", overwrite=True)
+    assert session.state["project_name"] == "one"
+    session.refresh_projects()
+    assert [p["name"] for p in session.state["project_list"]] == ["one"]
 
 
 def test_project_rejects_a_model_outside_its_folder(tmp_path: Path) -> None:

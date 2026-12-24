@@ -1534,7 +1534,7 @@ class Controller:
         """Save settings, view and a copy of the model under a project name.
 
         Args:
-            name: Project name.
+            name: Project name; one saved in other letter case keeps its name.
             camera: Camera of the browser view.
             overwrite: Replace another project of that name.
 
@@ -1544,7 +1544,7 @@ class Controller:
         Raises:
             ValueError: For an unsafe name or a missing model file.
         """
-        name = project.check_name(name)
+        name = project.stored_name(self.projects, name)
         current = str(self.state["project_name"])
         taken = name.lower() != current.lower() and project.exists(self.projects, name)
         if taken and not overwrite:

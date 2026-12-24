@@ -93,6 +93,23 @@ def exists(root: Path, name: str) -> bool:
     return (root / check_name(name) / PROJECT_FILE).is_file()
 
 
+def stored_name(root: Path, name: str) -> str:
+    """The name to save under: that of a saved project differing only in letter case, else ``name``.
+
+    Windows and macOS would open the same folder for both; this makes Linux agree.
+
+    Raises:
+        ValueError: For an unsafe name.
+    """
+    name = check_name(name)
+    same = [
+        path.parent.name
+        for path in root.glob(f"*/{PROJECT_FILE}")
+        if path.parent.name.lower() == name.lower()
+    ]
+    return name if name in same or not same else min(same)
+
+
 def list_projects(root: Path) -> list[dict[str, str]]:
     """Saved projects, the most recently saved first.
 
@@ -288,5 +305,6 @@ __all__ = [
     "normalize_camera",
     "projects_dir",
     "read_project",
+    "stored_name",
     "write_project",
 ]
