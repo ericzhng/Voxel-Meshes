@@ -373,7 +373,8 @@ void cells).
   the plane cuts of the solids, or the faces of a flat CAD file.
 - **3D:** the rays of §3.4 are cast through every solid. Each stretch of a ray goes to the smallest
   solid that contains it (of equal ones, the first listed), so that an inclusion drawn inside a
-  body stays and an overlap is never counted twice. A warning names the overlapping solids.
+  body stays and an overlap is never counted twice. A warning names the overlapping solids; the
+  statistics list them as `overlapped_solids`, and the web page shows it on the Results step.
 - **2D:** exact areas per region; the claim is made cell by cell, smallest region first. It is
   exact unless the boundaries of two overlapping regions cross the same cell.
 - **Cell material:** the one that fills most of the cell. The keep rule uses the union. Cells added

@@ -214,6 +214,14 @@ def _overlapping(occ: Any) -> None:
     occ.addBox(40, 0, 0, 50, 50, 50)
 
 
+@pytest.mark.parametrize(("build", "given"), [(_touching, None), (_overlapping, ["solid_2"])])
+def test_overlapped_solids_are_listed(
+    tmp_path: Path, build: Callable[[Any], None], given: list[str] | None
+) -> None:
+    result = api.run(_job(_write(tmp_path / "a.step", build), 0.01))
+    assert result.statistics.get("overlapped_solids") == given
+
+
 @pytest.mark.parametrize(
     ("build", "volumes"),
     [

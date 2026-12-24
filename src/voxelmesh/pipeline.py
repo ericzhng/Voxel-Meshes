@@ -74,7 +74,8 @@ class MeshResult:
         geometry: Input geometry in global coordinates.
         mesh: The voxel mesh.
         statistics: See :func:`voxelmesh.stats.mesh_statistics`; ``patches`` maps set names to
-            their sizes.
+            their sizes. Where solids overlap, ``overlapped_solids`` names those that gave part
+            of their space to another.
         sets: Resolved named sets.
     """
 
@@ -299,8 +300,13 @@ def _solid_sizes(geometry: Geometry) -> list[float]:
     ]
 
 
-def _material_volumes(geometry: Geometry, number: list[int], found: SolidFractions) -> list[float]:
-    """Volume or area that each material should have, after overlaps are given away."""
+def _material_volumes(
+    geometry: Geometry, number: list[int], found: SolidFractions
+) -> tuple[list[float], list[str]]:
+    """Volume or area that each material should have, after overlaps are given away.
+
+    Also returns the names of the solids that gave a part of theirs away.
+    """
     volumes = [0.0] * max(number)
     overlapped = []
     solids: Sequence[Solid | RegionSolid] = geometry.solids
@@ -313,7 +319,7 @@ def _material_volumes(geometry: Geometry, number: list[int], found: SolidFractio
             "solids overlap; the smaller one keeps the shared space. Partly given away: %s",
             ", ".join(overlapped),
         )
-    return volumes
+    return volumes, overlapped
 
 
 def classify(
@@ -395,6 +401,7 @@ def run(
     report(0.25, f"computing inside fractions of {grid.n_cells} cells")
     local = frame.to_local(geometry.vertices)
     material, material_volumes = None, None
+    overlapped: list[str] = []
     if geometry.solids:
         found: SolidFractions
         if isinstance(geometry, TriSurface):
@@ -414,7 +421,7 @@ def run(
             found = fraction_regions(local, [s.segments for s in geometry.solids], number, x, y)
             pieces, tags = local[geometry.segments], geometry.edge_tag
         material, fraction = found.material, found.fraction
-        material_volumes = _material_volumes(geometry, number, found)
+        material_volumes, overlapped = _material_volumes(geometry, number, found)
         reference = sum(material_volumes)
     else:
         pieces, tags, reference, fraction = _fractions(job, grid, geometry, local)
@@ -432,6 +439,8 @@ def run(
     report(0.9, "collecting statistics")
     statistics = mesh_statistics(mesh, reference, material_volumes)
     statistics["patches"] = {s.name: len(s.ids) for s in sets}
+    if overlapped:
+        statistics["overlapped_solids"] = overlapped
     report(1.0, "done")
     return MeshResult(job, geometry, mesh, statistics, sets)
 

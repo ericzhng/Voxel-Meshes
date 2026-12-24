@@ -800,6 +800,14 @@ def _apply_panel(actions: dict[str, Callable[..., Any]]) -> None:
 
 def _result_panel(actions: dict[str, Callable[..., Any]]) -> None:
     _note("Generate a mesh to see its statistics.", v_if="!stats.length")
+    v3.VAlert(
+        v_if="overlap_note",
+        text=("overlap_note",),
+        type="warning",
+        variant="tonal",
+        density="compact",
+        classes="text-body-2 mb-3",
+    )
     _select(
         "color_by",
         "Colour the mesh by",

@@ -26,11 +26,12 @@ from voxelmesh_web.state import job_from_state, state_from_job
 pytestmark = pytest.mark.web
 
 
-def _model(path: Path, count: int = 2) -> Path:
-    """A 3MF file of ``count`` cubes of 10 mm in a row."""
+def _model(path: Path, count: int = 2, pitch: float = 10) -> Path:
+    """A 3MF file of ``count`` cubes of 10 mm in a row, ``pitch`` mm apart."""
     objects, items = "", ""
     for number in range(1, count + 1):
-        box = shapes.box((10 * number - 10, 0, 0), (10 * number, 10, 10))
+        start = pitch * (number - 1)
+        box = shapes.box((start, 0, 0), (start + 10, 10, 10))
         vertices = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in box.vertices)
         triangles = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in box.triangles)
         objects += (
@@ -67,6 +68,18 @@ def test_bodies_are_listed_and_meshed_as_materials(tmp_path: Path) -> None:
     rows = {r["name"]: r["value"] for r in session.state["stats"]}
     assert rows["material part1"] == "8 cells, 1000 mm^3, +0 %"
     assert rows["interface faces"] == "4"
+
+
+def test_overlapping_bodies_are_warned_of(tmp_path: Path) -> None:
+    session = _open(tmp_path)
+    session.apply()
+    assert session.state["overlap_note"] == ""  # touching is not overlapping
+    session.upload("half.3mf", _model(tmp_path / "half.3mf", pitch=5).read_bytes())
+    session.apply()
+    assert session.state["overlap_note"].endswith("Partly given away: part2.")
+    assert "overlapped solids" not in {r["name"] for r in session.state["stats"]}
+    session.new_project()
+    assert session.state["overlap_note"] == ""
 
 
 def test_naming_bodies_alike_makes_one_material(tmp_path: Path) -> None:

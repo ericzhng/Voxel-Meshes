@@ -122,6 +122,8 @@ def statistics_rows(statistics: dict[str, Any], dimension: int) -> list[dict[str
     """
     rows = []
     for key, value in statistics.items():
+        if key == "overlapped_solids":  # a warning of its own: overlap_note
+            continue
         if key == "materials":
             for row in value:
                 size = f"{row['volume'] / 1e-3**dimension:.5g} mm^{dimension}"
@@ -209,6 +211,17 @@ def size_note(cells: int) -> str:
     )
 
 
+def overlap_note(statistics: dict[str, Any]) -> str:
+    """The warning for solids that overlap; empty without them."""
+    names = statistics.get("overlapped_solids")
+    if not names:
+        return ""
+    return (
+        "Solids overlap; the smaller one keeps the shared space. "
+        f"Partly given away: {', '.join(names)}."
+    )
+
+
 def view_state() -> dict[str, Any]:
     """State keys that only concern the display."""
     return {
@@ -242,6 +255,7 @@ def view_state() -> dict[str, Any]:
         "busy": False,
         "progress": 0,
         "stats": [],
+        "overlap_note": "",  # a warning of solids that overlap
         "size_note": "",  # about the CGNS file of a large grid
         "clip_enabled": False,
         "clip_axis": 0,
@@ -623,6 +637,7 @@ class Controller:
         self.state["face_ids"] = [int(t) for t in np.unique(tags)]
         self._list_faces(geometry)
         self.state["stats"] = []
+        self.state["overlap_note"] = ""
         self._list_solids()
         self.preview_grid()
         self.redraw(reset_camera=True)
@@ -1124,6 +1139,7 @@ class Controller:
         self._picked = np.empty((0, 3))
         self.state["stats"] = statistics_rows(result.statistics, result.mesh.dimension)
         self.state["size_note"] = size_note(result.mesh.grid.n_cells)
+        self.state["overlap_note"] = overlap_note(result.statistics)
         self._count_sets()
         self.redraw()
 
@@ -1511,6 +1527,7 @@ class Controller:
             "seg_from",
             "seg_to",
             "stats",
+            "overlap_note",
             "size_note",
             "pick_mode",
             "picked_count",
