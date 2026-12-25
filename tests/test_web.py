@@ -391,6 +391,21 @@ def test_a_new_body_the_plane_cut_misses_stays_open(tmp_path: Path) -> None:
     assert Path(session.state["file_path"]).name == "high.stl"
 
 
+def test_a_new_file_of_the_same_name_is_the_one_shown(tmp_path: Path) -> None:
+    short, tall = tmp_path / "short.stl", tmp_path / "tall.stl"
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), short)
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.04)), tall)
+    session = Controller({})
+    session.state.update(slice_enabled=True, slice_point="0, 0, 10")
+    session.upload("part.stl", short.read_bytes())
+    assert "spans 0 to 20 mm" in session.state["slice_info"]
+    session.upload("part.stl", tall.read_bytes())
+    assert "spans 0 to 40 mm" in session.state["slice_info"]
+    with pytest.raises(ValueError, match="truncated"):
+        session.upload("part.stl", b"no model")
+    assert Path(session.state["file_path"]).read_bytes() == tall.read_bytes()
+
+
 def test_upload_detects_dimension_and_checks_watertight(tmp_path: Path) -> None:
     session = Controller({})
     box, hole, flat = tmp_path / "box.stl", tmp_path / "hole.stl", tmp_path / "flat.stl"

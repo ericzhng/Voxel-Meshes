@@ -592,23 +592,45 @@ class Controller:
     def upload(self, name: str, content: bytes) -> None:
         """Store an uploaded file in the session directory and load it."""
         target = self.upload_dir / Path(name).name
-        target.write_bytes(content)
-        self.use_upload(target)
+        arrived = target.with_name(target.name + ".part")
+        arrived.write_bytes(content)
+        self.use_upload(target, arrived)
 
-    def use_upload(self, target: Path) -> None:
-        """Load a model that has arrived in the upload folder.
+    def use_upload(self, target: Path, arrived: Path | None = None) -> None:
+        """Load a model of the upload folder.
 
-        If it cannot be loaded, the settings of the model that was open come back. A new body that
-        only the plane cut misses stays, so that the plane can be moved onto it.
+        If it cannot be loaded, the model that was open stays: its settings, and its file where
+        the new one has the same name. A new body that only the plane cut misses replaces it all
+        the same, so that the plane can be moved onto it.
+
+        Args:
+            target: Where the model is, or is to be.
+            arrived: A new file still to be moved to ``target``.
         """
         before = {key: self.state[key] for key in _UPLOAD_KEYS}
+        replaced = None
+        if arrived is not None:
+            if target.is_file():
+                replaced = target.replace(target.with_name(target.name + ".old"))
+            arrived.replace(target)
+        self._forget_file_contents()
         try:
             self._switch_model(target)
         except (OSError, ValueError):
             if not self._sound_body_to_cut(target):
                 for key, value in before.items():
                     self.state[key] = value
+                if replaced is not None:
+                    replaced.replace(target)
+                self._forget_file_contents()
             raise
+        finally:
+            if replaced is not None:
+                replaced.unlink(missing_ok=True)
+
+    def _forget_file_contents(self) -> None:
+        """Drop what was read from a model file: it is kept by path, and the file may change."""
+        self._tessellation = self._face_ids = None
 
     def _switch_model(self, target: Path) -> None:
         self.state["materials"] = []  # they named the bodies of the previous file

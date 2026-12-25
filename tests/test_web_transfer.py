@@ -141,6 +141,20 @@ def test_a_failed_upload_keeps_the_open_model(tmp_path: Path) -> None:
     _run(tmp_path, scenario)
 
 
+def test_a_failed_upload_leaves_the_file_of_the_same_name(tmp_path: Path) -> None:
+    async def scenario(client: Any, transfer: Transfer) -> None:
+        query = {"token": transfer.token}
+        model, stored = _model(tmp_path), transfer.session.upload_dir / "box.stl"
+        await client.post("/files/model", params=query, data=_form("box.stl", model))
+        await client.post("/files/model", params=query, data=_form("box.stl", b"no model"))
+        assert transfer.session.state["message"] == "Could not load box.stl"
+        assert Path(transfer.session.state["file_path"]) == stored
+        assert stored.read_bytes() == model
+        assert [p.name for p in transfer.session.upload_dir.iterdir()] == ["box.stl"]
+
+    _run(tmp_path, scenario)
+
+
 def test_the_token_is_needed(tmp_path: Path) -> None:
     async def scenario(client: Any, transfer: Transfer) -> None:
         for params in ({}, {"token": "guess"}):

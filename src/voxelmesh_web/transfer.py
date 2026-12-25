@@ -54,8 +54,8 @@ def safe_name(name: str) -> str:
     return name[-128:]
 
 
-async def _store(part: BodyPartReader, folder: Path, name: str) -> Path:
-    """Write an upload to ``folder``, refusing one above the size limit."""
+async def _store(part: BodyPartReader, folder: Path) -> Path:
+    """Write an upload to a new file in ``folder``, refusing one above the size limit."""
     loop = asyncio.get_running_loop()
     size = 0
     part_file = _new_file(folder, ".part")
@@ -66,9 +66,10 @@ async def _store(part: BodyPartReader, folder: Path, name: str) -> Path:
                 if size > limits.MAX_FILE_BYTES:
                     raise ValueError(f"the file is above {limits.MAX_FILE_BYTES / 1e6:.0f} MB")
                 await loop.run_in_executor(None, handle.write, block)
-        return part_file.replace(folder / name)
-    finally:
+    except BaseException:
         part_file.unlink(missing_ok=True)
+        raise
+    return part_file
 
 
 class Transfer:
@@ -99,14 +100,18 @@ class Transfer:
                 raise ValueError("no file was sent")
             # Some clients percent-encode the name; browsers send it as it is.
             name = safe_name(unquote(part.filename))
-            target = await _store(part, self.session.upload_dir, name)
+            arrived = await _store(part, self.session.upload_dir)
         except (OSError, ValueError) as exc:
             raise web.HTTPBadRequest(text=str(exc)) from exc
-        with self.state:  # type: ignore[attr-defined]  # trame's state sends the changes
-            self.session.guard(lambda: self.session.use_upload(target))
-            if self.state["error"]:  # the status line still says "Uploading"
-                self.state["message"] = f"Could not load {target.name}"
-        return web.json_response({"name": target.name})
+        target = self.session.upload_dir / name
+        try:
+            with self.state:  # type: ignore[attr-defined]  # trame's state sends the changes
+                self.session.guard(lambda: self.session.use_upload(target, arrived))
+                if self.state["error"]:  # the status line still says "Uploading"
+                    self.state["message"] = f"Could not load {name}"
+        finally:
+            arrived.unlink(missing_ok=True)  # still there if it could not be moved
+        return web.json_response({"name": name})
 
     async def download(self, request: web.Request) -> web.StreamResponse:
         """Write the mesh in the asked format and stream it."""
