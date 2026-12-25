@@ -368,6 +368,13 @@ def _open_box(path: Path) -> None:
     write_stl(type(box)(box.vertices, box.triangles[:-2], box.face_tag[:-2]), path)
 
 
+def test_meshing_a_solid_says_it_is_watertight(tmp_path: Path) -> None:
+    session = _box_session(tmp_path)
+    assert session.state["watertight"] == "not checked"
+    session.apply()
+    assert session.state["watertight"] == "watertight"  # meshing refuses a surface with holes
+
+
 def test_upload_detects_dimension_and_checks_watertight(tmp_path: Path) -> None:
     session = Controller({})
     box, hole, flat = tmp_path / "box.stl", tmp_path / "hole.stl", tmp_path / "flat.stl"

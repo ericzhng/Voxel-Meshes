@@ -1136,6 +1136,8 @@ class Controller:
     def finish(self, result: api.MeshResult) -> None:
         """Show a finished run."""
         self.result = result
+        if isinstance(self.geometry, api.TriSurface):
+            self.state["watertight"] = "watertight"  # meshing refuses a surface with holes
         self._picked = np.empty((0, 3))
         self.state["stats"] = statistics_rows(result.statistics, result.mesh.dimension)
         self.state["size_note"] = size_note(result.mesh.grid.n_cells)
