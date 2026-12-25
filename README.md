@@ -165,4 +165,4 @@ Commit messages follow `<type>(<scope>): <subject>` (see AGENTS.md).
 
 ## License
 
-Copyright (c) 2026 Hui Zhang. All rights reserved.
+Proprietary. Copyright (c) 2026 Hui Zhang. All rights reserved; see [LICENSE](LICENSE).

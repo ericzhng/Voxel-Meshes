@@ -1,0 +1,21 @@
+Copyright (c) 2026 Hui Zhang. All rights reserved.
+
+Proprietary licence
+
+This software and its documentation (the "Work") are the private property of
+Hui Zhang. No permission is granted to use, copy, modify, merge, publish,
+distribute, sublicense or sell the Work, or any part of it, without the prior
+written permission of the copyright holder. Making the source visible, for
+example in a public repository, grants no licence. Rights that the hosting
+service's terms give its users, such as viewing and forking on GitHub, are not
+affected.
+
+The Work is provided "as is", without warranty of any kind, express or implied,
+including the warranties of merchantability, fitness for a particular purpose
+and non-infringement. The copyright holder is not liable for any claim, damages
+or other liability arising from the Work or its use.
+
+Third-party software that the Work uses, such as gmsh (GPL), stays under its
+own licence.
+
+Contact: buaa.zhanghui@gmail.com
