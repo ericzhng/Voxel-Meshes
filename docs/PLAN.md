@@ -601,9 +601,8 @@ Open items:
   face patches inside the box ("not boundary elements", expected for a masked structured grid);
   custom field names; missing dimensional exponents; no family name on the zone; and a zero Z
   range in 2D.
-- CI passes on `feat/hosted-fd` (first on 2026-12-24, commit ef024bf); the runs on `main` still
-  stop in the type check until that branch is merged. GitHub has often given the macOS jobs no
-  runner, which shows as a failed run.
+- CI passes on all three systems, with the image job (first on 2026-12-24, commit ef024bf).
+  GitHub has often given the macOS jobs no runner, which shows as a failed run.
 - The hosted app has not run on a server of its own. CI builds the image, starts Caddy and
   ShinyProxy with two trial accounts, and works through
   [the checklist](HOSTING.md#check-after-installing) with `deploy/check_hosting.py`; all of it
