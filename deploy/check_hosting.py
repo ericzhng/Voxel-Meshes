@@ -48,11 +48,13 @@ LARGE_UPLOAD = 200 * 10**6  # bytes; above the default limit of most proxies
 MEMORY_RISE = 200  # MB a large download may add to the server's peak
 _PORT = 9333
 
-# The page sits in a frame under ShinyProxy and at the top without it.
+# The page sits in a frame under ShinyProxy and at the top without it. ``find`` passes over what is
+# disabled: a click there is lost, and buttons stay disabled a moment after "Mesh ready".
 _HELPERS = """
 window.D = () => document.querySelector('iframe')?.contentDocument ?? document;
 window.shown = e => e.getClientRects().length > 0;
-window.find = (selector, text) => [...D().querySelectorAll(selector)].filter(shown)
+window.enabled = e => !e.closest(':disabled, .v-card--disabled, .v-list-item--disabled');
+window.find = (selector, text) => [...D().querySelectorAll(selector)].filter(shown).filter(enabled)
   .find(e => e.innerText.trim().toLowerCase() === text.toLowerCase());
 window.field = label => [...D().querySelectorAll('label')]
   .filter(e => e.innerText.trim() === label)
