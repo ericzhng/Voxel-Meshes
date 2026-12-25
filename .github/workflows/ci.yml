@@ -16,12 +16,13 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
         with:
           miniforge-version: latest
           activate-environment: voxel
           python-version: ${{ matrix.python }}
+          conda-remove-defaults: "true"  # conda-forge only
       - name: Install dependencies
         run: >
           conda install -y numpy scipy h5py gmsh python-gmsh numba meshio pyyaml pyvista vtk trame
@@ -39,7 +40,7 @@ jobs:
   image:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the image of the hosted app
         run: docker build -f deploy/Dockerfile -t voxelmesh:ci .
       - name: Check OpenGL and the CAD library in it
@@ -56,7 +57,7 @@ jobs:
           done
           docker logs app
           grep -qi "<html" page.html
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Set up the server as docs/HOSTING.md describes, with two trial accounts
@@ -84,7 +85,7 @@ jobs:
           docker ps -a
           (cd deploy && docker compose logs --no-color | tail -n 200)
           for id in $(docker ps -q --filter ancestor=voxelmesh:latest); do docker logs "$id"; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: check-shots
