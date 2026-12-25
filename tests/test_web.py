@@ -375,6 +375,22 @@ def test_meshing_a_solid_says_it_is_watertight(tmp_path: Path) -> None:
     assert session.state["watertight"] == "watertight"  # meshing refuses a surface with holes
 
 
+def test_a_new_body_the_plane_cut_misses_stays_open(tmp_path: Path) -> None:
+    low, high, hole = tmp_path / "low.stl", tmp_path / "high.stl", tmp_path / "hole.stl"
+    write_stl(shapes.box((0, 0, 0), (0.04, 0.03, 0.02)), low)
+    write_stl(shapes.box((0, 0, 0.05), (0.04, 0.03, 0.07)), high)
+    _open_box(hole)
+    session = Controller({})
+    session.state.update(slice_enabled=True, slice_point="0, 0, 10")
+    session.upload("low.stl", low.read_bytes())
+    with pytest.raises(ValueError, match="does not cut the body"):
+        session.upload("high.stl", high.read_bytes())
+    assert Path(session.state["file_path"]).name == "high.stl"  # so the plane can be moved onto it
+    with pytest.raises(ValueError, match="not watertight"):
+        session.upload("hole.stl", hole.read_bytes())  # no plane would help this one
+    assert Path(session.state["file_path"]).name == "high.stl"
+
+
 def test_upload_detects_dimension_and_checks_watertight(tmp_path: Path) -> None:
     session = Controller({})
     box, hole, flat = tmp_path / "box.stl", tmp_path / "hole.stl", tmp_path / "flat.stl"

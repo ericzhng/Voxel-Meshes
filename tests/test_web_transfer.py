@@ -121,6 +121,26 @@ def test_a_file_that_is_no_model_is_said_to_be(tmp_path: Path) -> None:
     _run(tmp_path, scenario)
 
 
+def test_a_failed_upload_keeps_the_open_model(tmp_path: Path) -> None:
+    async def scenario(client: Any, transfer: Transfer) -> None:
+        query = {"token": transfer.token}
+        session = transfer.session
+        await client.post("/files/model", params=query, data=_form("bad.stl", b"no model"))
+        assert session.state["file_path"] == ""  # nothing was open, and nothing is
+        await client.post("/files/model", params=query, data=_form("box.stl", _model(tmp_path)))
+        session.state["h"] = "10"
+        session.apply()
+        keys = ("file_path", "source", "model_dim", "dimension", "model_info", "model_name")
+        kept, result = {k: session.state[k] for k in keys}, session.result
+        await client.post("/files/model", params=query, data=_form("bad.stl", b"no model"))
+        assert session.state["message"] == "Could not load bad.stl"
+        assert {k: session.state[k] for k in keys} == kept
+        assert session.result is result
+        assert not session.needs_load()
+
+    _run(tmp_path, scenario)
+
+
 def test_the_token_is_needed(tmp_path: Path) -> None:
     async def scenario(client: Any, transfer: Transfer) -> None:
         for params in ({}, {"token": "guess"}):

@@ -78,6 +78,17 @@ GEOMETRY_KEYS = (
 )
 # Tree nodes of the steps from meshing on: the view shows the mesh there, and the model before.
 MESH_NODES = ("apply", "results", "sets", "save")
+# What opening a model file changes before the file is known to load.
+_UPLOAD_KEYS = (
+    "source",
+    "file_path",
+    "materials",
+    "model_dim",
+    "dimension",
+    "slice_enabled",
+    "cad_faces",
+    "cad_face",
+)
 GRID_NODES = ("grid", "segments", "zones")  # tree nodes of the Grid step
 _PICK_PIXELS = 20.0  # how near a click must be to an edge or a point
 DRAWER_WIDTH = 340  # px, the default width of the tree and form panel at the left
@@ -585,7 +596,21 @@ class Controller:
         self.use_upload(target)
 
     def use_upload(self, target: Path) -> None:
-        """Load a model that has arrived in the upload folder."""
+        """Load a model that has arrived in the upload folder.
+
+        If it cannot be loaded, the settings of the model that was open come back. A new body that
+        only the plane cut misses stays, so that the plane can be moved onto it.
+        """
+        before = {key: self.state[key] for key in _UPLOAD_KEYS}
+        try:
+            self._switch_model(target)
+        except (OSError, ValueError):
+            if not self._sound_body_to_cut(target):
+                for key, value in before.items():
+                    self.state[key] = value
+            raise
+
+    def _switch_model(self, target: Path) -> None:
         self.state["materials"] = []  # they named the bodies of the previous file
         self.state["file_path"] = str(target)
         self.state["source"] = "file"
@@ -600,6 +625,20 @@ class Controller:
             "file", dimension, bool(self.state["slice_enabled"])
         )
         self.load()
+
+    def _sound_body_to_cut(self, path: Path) -> bool:
+        """Whether the plane cut is on and ``path`` reads as a closed body."""
+        if not (self.state["slice_enabled"] and self.state["model_dim"] == 3):
+            return False
+        tolerance = self.state["chord_tolerance"]
+        try:
+            surface = self.runner.call(
+                api.load_surface, path, "mm", float(tolerance) if tolerance else None
+            )
+        except (OSError, ValueError):
+            return False
+        report = api.check_surface(surface)
+        return report.watertight and report.oriented
 
     def open_example(self, name: str) -> None:
         """Write an example model into the upload folder and open it."""
