@@ -1,5 +1,16 @@
-"github.copilot.chat.commitMessageGeneration.instructions": [
-    {
-        "text": "Format: <type>(<scope>): <subject>. Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore. Imperative, lowercase, no period, first line <= 72 chars. Optional body: 1-3 bullets on why, wrapped at 72."
+{
+    "github.copilot.chat.commitMessageGeneration.instructions": [
+        {
+            "text": "Format: <type>(<scope>): <subject>. Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore. Imperative, lowercase, no period, first line <= 72 chars. Optional body: 1-3 bullets on why, wrapped at 72."
+        }
+    ],
+    "files.exclude": {
+        "**/__pycache__": true,
+        "**/*.pyc": true,
+        "**/.pytest_cache": true,
+        "**/.mypy_cache": true,
+        "**/.ruff_cache": true,
+        "**/.coverage": true,
+        "**/htmlcov": true
     }
-]
+}
