@@ -4,14 +4,22 @@ rem
 rem Usage: run_app.bat [trame options]     e.g.  run_app.bat --port 8090
 rem The app restarts by itself when a .py file under src changes; reload the browser tab then.
 rem Set VOXELMESH_NOWATCH=1 to run once without the watcher.
-rem Set VOXELMESH_PYTHON to use another interpreter than conda env env_api.
+rem Set VOXELMESH_PYTHON to override the python found on PATH.
 rem
 rem Author: Hui Zhang <buaa.zhanghui@gmail.com>
 rem Date: 2026-12-20
 rem Copyright: (c) 2026 Hui Zhang. All rights reserved.
 setlocal
 
-if not defined VOXELMESH_PYTHON set "VOXELMESH_PYTHON=%USERPROFILE%\.conda\envs\env_api\python.exe"
+if not defined VOXELMESH_PYTHON (
+    for /f "delims=" %%I in ('where python 2^>nul') do if not defined VOXELMESH_PYTHON set "VOXELMESH_PYTHON=%%I"
+)
+if not defined VOXELMESH_PYTHON (
+    echo Python not found on PATH.
+    echo Activate an environment or set VOXELMESH_PYTHON to python.exe.
+    pause
+    exit /b 1
+)
 if not exist "%VOXELMESH_PYTHON%" (
     echo Python not found: "%VOXELMESH_PYTHON%"
     echo Set VOXELMESH_PYTHON to the python.exe of an environment with the app's dependencies.
